@@ -50,9 +50,12 @@ class PillTrack(val count: Int) {
 
     private fun center(i: Int): Float = lefts[i] + widths[i] / 2f
 
-    /** 相邻两项中心的平均间距（px）：手指横移这么多 = 胶囊挪一项。还没量完时给 1，免得除零。 */
-    fun itemSpan(): Float =
-        if (!isMeasured || count < 2) 1f else ((center(count - 1) - center(0)) / (count - 1)).coerceAtLeast(1f)
+    /** 手指向右移动一像素对应的页数；从右向左排布时为负。 */
+    fun pagesPerPixel(): Float {
+        if (!isMeasured || count < 2) return 0f
+        val span = center(count - 1) - center(0)
+        return if (span == 0f) 0f else (count - 1) / span
+    }
 }
 
 /** 在位置 [pos] 画胶囊（行高、全圆角）；还没量完就不画。 */

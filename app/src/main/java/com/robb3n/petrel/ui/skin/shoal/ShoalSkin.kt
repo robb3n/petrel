@@ -2,7 +2,8 @@ package com.robb3n.petrel.ui.skin.shoal
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,8 +32,6 @@ import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -52,10 +51,6 @@ import com.robb3n.petrel.ui.pressScale
 import com.robb3n.petrel.ui.skin.cssLineBox
 import com.robb3n.petrel.ui.skin.TabPager
 import com.robb3n.petrel.ui.skin.tabCloseness
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.round
-import kotlin.math.roundToInt
 
 /**
  * Shoal：奶油浮岛 + 橄榄棕，App 唯一的皮肤（夜航、Tonal 已删）。视觉真相源见 docs/spec/skins.md §1。
@@ -106,6 +101,7 @@ private val NAV_ITEMS = listOf(
 private fun FloatingNav(tabs: TabPager, modifier: Modifier = Modifier) {
     val c = Shoal.colors
     val track = remember { PillTrack(NAV_ITEMS.size) }
+    val drag = remember(tabs, track) { tabs.indicatorDragState(track::pagesPerPixel) }
     Row(
         modifier
             .navigationBarsPadding()
@@ -115,38 +111,11 @@ private fun FloatingNav(tabs: TabPager, modifier: Modifier = Modifier) {
             .isleSurface(c, PillShape)
             .padding(5.dp)
             .drawBehind { drawPill(track, tabs.position, c.ol) }
-            .pointerInput(track, tabs) {
-                val last = (NAV_ITEMS.size - 1).toFloat()
-                val velocity = VelocityTracker()
-                var startPos = 0f
-                var dragPx = 0f
-                var target = 0f
-                // 按相对位移拖（起拖处的胶囊位置 + 手指横移 / 项间距）：从哪儿按下都不会先跳一下
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        velocity.resetTracking()
-                        startPos = tabs.position
-                        dragPx = 0f
-                        target = startPos
-                    },
-                    onDragEnd = {
-                        val itemsPerSec = velocity.calculateVelocity().x / track.itemSpan()
-                        val end = when {
-                            itemsPerSec > PILL_FLING_ITEMS_PER_SEC -> ceil(target)
-                            itemsPerSec < -PILL_FLING_ITEMS_PER_SEC -> floor(target)
-                            else -> round(target)
-                        }
-                        tabs.settle(end.toInt())
-                    },
-                    onDragCancel = { tabs.settle(target.roundToInt()) },
-                ) { change, dx ->
-                    change.consume()
-                    velocity.addPosition(change.uptimeMillis, change.position)
-                    dragPx += dx
-                    target = (startPos + dragPx / track.itemSpan()).coerceIn(0f, last)
-                    tabs.scrollTo(target)
-                }
-            },
+            .draggable(
+                state = drag,
+                orientation = Orientation.Horizontal,
+                onDragStopped = { velocity -> tabs.settleIndicator(velocity * track.pagesPerPixel()) },
+            ),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -159,9 +128,6 @@ private fun FloatingNav(tabs: TabPager, modifier: Modifier = Modifier) {
         }
     }
 }
-
-/** 松手时横甩超过这个速度（项 / 秒）就顺着甩的方向翻到下一页，否则吸到最近的一页。 */
-private const val PILL_FLING_ITEMS_PER_SEC = 1.2f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

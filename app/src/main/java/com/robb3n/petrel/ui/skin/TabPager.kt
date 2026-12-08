@@ -1,6 +1,9 @@
 package com.robb3n.petrel.ui.skin
 
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.gestures.DragScope
+import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -10,6 +13,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -19,8 +23,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LocalPinnableContainer
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.horizontalScrollAxisRange
+import androidx.compose.ui.semantics.semantics
 import com.robb3n.petrel.ui.model.Tab
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -54,17 +63,38 @@ class TabPager internal constructor(val state: PagerState, private val scope: Co
         }
     }
 
-    /** 拖指示器时把 pager 滚到 [target]（页序号，可带小数）。偏移在 launch 之前算好：scrollToPage 只收 ±0.5 以内的页内偏移。 */
-    fun scrollTo(target: Float) {
-        val t = target.coerceIn(0f, tabs.lastIndex.toFloat())
-        val page = t.roundToInt()
-        val off = t - page
-        scope.launch { state.scrollToPage(page, off) }
+    /** 整段拖动共用 pager 的一次用户滚动。手指挪过一项的距离，页面滚过一页。 */
+    fun indicatorDragState(pagesPerPixel: () -> Float): DraggableState = object : DraggableState {
+        private fun pagePixels(delta: Float): Float {
+            val layout = state.layoutInfo
+            return delta * pagesPerPixel() * (layout.pageSize + layout.pageSpacing)
+        }
+
+        override suspend fun drag(dragPriority: MutatePriority, block: suspend DragScope.() -> Unit) {
+            state.scroll(dragPriority) {
+                val drag = object : DragScope {
+                    override fun dragBy(pixels: Float) {
+                        scrollBy(pagePixels(pixels))
+                    }
+                }
+                drag.block()
+            }
+        }
+
+        override fun dispatchRawDelta(delta: Float) {
+            state.dispatchRawDelta(pagePixels(delta))
+        }
     }
 
-    /** 松手：从当前位置接着滑到第 [page] 页。 */
-    fun settle(page: Int) {
-        scope.launch { state.animateScrollToPage(page.coerceIn(0, tabs.lastIndex)) }
+    /** 松手时从 pager 实际到达的位置吸附；快甩沿甩动方向，慢拖或取消取最近页。 */
+    suspend fun settleIndicator(pagesPerSecond: Float) {
+        val pos = position
+        val page = when {
+            pagesPerSecond > 1.2f -> ceil(pos).toInt()
+            pagesPerSecond < -1.2f -> floor(pos).toInt()
+            else -> pos.roundToInt()
+        }
+        state.animateScrollToPage(page.coerceIn(0, tabs.lastIndex))
     }
 }
 
@@ -76,7 +106,19 @@ fun rememberTabPager(state: PagerState): TabPager {
 
 @Composable
 internal fun TabPager.Pages(modifier: Modifier, content: @Composable (Tab) -> Unit) {
-    HorizontalPager(state, modifier, beyondViewportPageCount = rememberTabPrewarm(state)) { page ->
+    // 一级导航按整页停靠。按停稳的页报告像素位置，避免无障碍服务逐帧遍历三个 tab 的控件。
+    // Pager 自带的翻页动作、各页内部的滚动语义仍由各自的组件提供。
+    val tabScrollRange = remember(state) {
+        val pageSize by derivedStateOf { state.layoutInfo.pageSize }
+        ScrollAxisRange(
+            value = { state.settledPage * pageSize.toFloat() },
+            maxValue = { (state.pageCount - 1).coerceAtLeast(0) * pageSize.toFloat() },
+        )
+    }
+    HorizontalPager(
+        state, modifier.semantics { horizontalScrollAxisRange = tabScrollRange },
+        beyondViewportPageCount = rememberTabPrewarm(state),
+    ) { page ->
         KeepTabComposed()
         CompositionLocalProvider(LocalTabActive provides (state.currentPage == page)) {
             content(tabs[page])
