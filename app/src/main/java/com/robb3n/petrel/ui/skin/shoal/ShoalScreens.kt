@@ -586,7 +586,8 @@ internal fun ShoalNodes(ui: NodesUi, a: PetrelActions) {
             ShoalAppBar("节点", end = 14.dp, actions = {
                 MiniBtn(
                     ui.testLabel, a.testDelay,
-                    size = MiniSize.OnWall, leadingIcon = Ms.speed, enabled = !ui.testing, spin = ui.testing,
+                    size = MiniSize.OnWall, enabled = !ui.testing,
+                    leadingIcon = { tint, modifier -> SpeedGauge(ui.testing, tint, modifier) },
                 )
             })
         },
@@ -724,7 +725,10 @@ private fun TailnetLogin(ui: TailnetUi.NeedsLogin, a: PetrelActions) {
             Foot("手机上多半打不开登录页（第三方账号登录要走代理，而代理还没通）。复制到电脑浏览器里批准，批准后这里自动变成已连接。")
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OlBtn("复制链接", a.copyLogin, Modifier.weight(1f), icon = Ms.contentCopy, enabled = ui.ready)
-                MiniBtn("浏览器打开", a.openLogin, Modifier.weight(1f), size = MiniSize.Medium, leadingIcon = Ms.openInNew, enabled = ui.ready)
+                MiniBtn(
+                    "浏览器打开", a.openLogin, Modifier.weight(1f), size = MiniSize.Medium, enabled = ui.ready,
+                    leadingIcon = { tint, modifier -> Icon(Ms.openInNew, null, modifier, tint) },
+                )
             }
         }
         Gap(12.dp)
@@ -778,7 +782,10 @@ private fun TailnetRunning(ui: TailnetUi.Running, a: PetrelActions) {
                 Kv("路径", sum?.pathLabel ?: "—", Modifier.weight(1f))
             }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                MiniBtn("登出", { confirmLogout = true }, size = MiniSize.Medium, leadingIcon = Ms.logout)
+                MiniBtn(
+                    "登出", { confirmLogout = true }, size = MiniSize.Medium,
+                    leadingIcon = { tint, modifier -> Icon(Ms.logout, null, modifier, tint) },
+                )
                 CssText("登出后要在电脑浏览器里重新批准", ui(11.5f), c.tx2, Modifier.weight(1f))
             }
         }

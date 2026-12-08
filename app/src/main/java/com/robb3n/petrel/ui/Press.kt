@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import com.robb3n.petrel.ui.skin.LocalTabActive
 
 /*
  * 按压动画语言（移植自 Mu3ic ui/Press.kt 的 bounceClick / pressHighlight）：
@@ -173,10 +174,10 @@ fun Modifier.longPressOnly(onLongClickLabel: String?, onLongClick: () -> Unit): 
 }
 
 /**
- * 进行中的图标匀速旋转，.9s/圈（skins.md：刷新、测速中的图标）。只在 [spin] 时才起动画。
+ * 连接页的刷新图标匀速旋转，.9s/圈。
  */
 fun Modifier.spinning(spin: Boolean): Modifier = composed {
-    if (!spin) return@composed Modifier
+    if (!spin || !LocalTabActive.current) return@composed Modifier
     val angle by rememberInfiniteTransition(label = "spin")
         .animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "angle")
     Modifier.graphicsLayer { rotationZ = angle }

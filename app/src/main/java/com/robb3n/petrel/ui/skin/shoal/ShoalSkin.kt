@@ -14,23 +14,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.robb3n.petrel.ui.model.ConfigUi
 import com.robb3n.petrel.ui.model.HomeUi
@@ -40,7 +49,7 @@ import com.robb3n.petrel.ui.model.SettingsUi
 import com.robb3n.petrel.ui.model.Tab
 import com.robb3n.petrel.ui.model.TailnetUi
 import com.robb3n.petrel.ui.pressScale
-import com.robb3n.petrel.ui.skin.CssText
+import com.robb3n.petrel.ui.skin.cssLineBox
 import com.robb3n.petrel.ui.skin.TabPager
 import com.robb3n.petrel.ui.skin.tabCloseness
 import kotlin.math.ceil
@@ -97,7 +106,6 @@ private val NAV_ITEMS = listOf(
 private fun FloatingNav(tabs: TabPager, modifier: Modifier = Modifier) {
     val c = Shoal.colors
     val track = remember { PillTrack(NAV_ITEMS.size) }
-    val pos = tabs.position
     Row(
         modifier
             .navigationBarsPadding()
@@ -145,8 +153,7 @@ private fun FloatingNav(tabs: TabPager, modifier: Modifier = Modifier) {
         NAV_ITEMS.forEachIndexed { i, item ->
             FloatingNavTab(
                 item = item,
-                closeness = tabCloseness(pos, i),
-                selected = tabs.current == item.tab,
+                tabs = tabs,
                 modifier = Modifier.weight(1f).onPlaced { track.place(i, it) },
             ) { tabs.select(item.tab) }
         }
@@ -156,10 +163,13 @@ private fun FloatingNav(tabs: TabPager, modifier: Modifier = Modifier) {
 /** 松手时横甩超过这个速度（项 / 秒）就顺着甩的方向翻到下一页，否则吸到最近的一页。 */
 private const val PILL_FLING_ITEMS_PER_SEC = 1.2f
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FloatingNavTab(item: NavItem, closeness: Float, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun FloatingNavTab(item: NavItem, tabs: TabPager, modifier: Modifier, onClick: () -> Unit) {
     val c = Shoal.colors
-    val fg = lerp(c.tx2, c.onol, closeness)
+    // 颜色在画图时读实时位置；只有跨过半程、图标切换填充时才重组。
+    val fg = ColorProducer { lerp(c.tx2, c.onol, tabCloseness(tabs.position, item.tab.ordinal)) }
+    val filled by remember(tabs, item) { derivedStateOf { tabCloseness(tabs.position, item.tab.ordinal) > 0.5f } }
     val press = remember { MutableInteractionSource() }
     Row(
         modifier
@@ -167,11 +177,20 @@ private fun FloatingNavTab(item: NavItem, closeness: Float, selected: Boolean, m
             .pressScale(press, 0.95f)
             .clip(PillShape)
             .clickable(interactionSource = press, indication = ripple(), role = Role.Tab, onClickLabel = item.label, onClick = onClick)
-            .semantics { this.selected = selected },
+            .semantics { selected = tabs.current == item.tab },
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(item.icon(closeness > 0.5f), null, tint = fg, modifier = Modifier.size(21.dp))
-        CssText(item.label, ui(13f, FontWeight.Medium, 17.55f), fg, softWrap = false)
+        Icon(painter = rememberVectorPainter(item.icon(filled)), tint = fg, contentDescription = null, modifier = Modifier.size(21.dp))
+        val style = LocalTextStyle.current.merge(ui(13f, FontWeight.Medium, 17.55f))
+        BasicText(
+            text = item.label,
+            modifier = Modifier.cssLineBox(with(LocalDensity.current) { style.lineHeight.toDp() }),
+            style = style,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            color = fg,
+        )
     }
 }

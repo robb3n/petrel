@@ -3,6 +3,7 @@ package com.robb3n.petrel.ui.skin.shoal
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -48,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -72,9 +74,12 @@ import com.robb3n.petrel.ui.model.breakAfterHyphens
 import com.robb3n.petrel.ui.pressHighlight
 import com.robb3n.petrel.ui.theme.PlexMono
 import com.robb3n.petrel.ui.skin.CssText
+import com.robb3n.petrel.ui.skin.LocalTabActive
 import com.robb3n.petrel.ui.skin.CssLines
 import com.robb3n.petrel.ui.skin.cssLines
 import com.robb3n.petrel.ui.skin.tabular
+import kotlin.math.PI
+import kotlin.math.cos
 
 /*
  * Shoal 组件原语。每个原语照画稿同名 class 取值，注释里的 `.isle` 等即对应的 CSS 选择器，
@@ -436,10 +441,9 @@ fun MiniBtn(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: MiniSize = MiniSize.Small,
-    leadingIcon: ImageVector? = null,
+    leadingIcon: (@Composable (Color, Modifier) -> Unit)? = null,
     trailingIcon: ImageVector? = null,
     enabled: Boolean = true,
-    spin: Boolean = false,
 ) {
     val c = Shoal.colors
     val h = when (size) { MiniSize.Small -> 26.dp; MiniSize.Medium -> 30.dp; MiniSize.OnWall -> 32.dp }
@@ -462,11 +466,28 @@ fun MiniBtn(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
-        leadingIcon?.let {
-            Icon(it, null, tint = fg, modifier = Modifier.size(iconSize).spinning(spin))
-        }
+        leadingIcon?.invoke(fg, Modifier.size(iconSize))
         CssText(text, ui(fontSize, FontWeight.Medium, fontSize * 1.35f), fg, softWrap = false)
         trailingIcon?.let { Icon(it, null, tint = fg, modifier = Modifier.size(iconSize)) }
+    }
+}
+
+/** Keystone 的 InOutSine。每 600 ms 扫过 82°，从针尾圆心转动。 */
+private val GaugeEasing = Easing { t -> ((1.0 - cos(PI * t)) / 2.0).toFloat() }
+
+@Composable
+internal fun SpeedGauge(testing: Boolean, tint: Color, modifier: Modifier) {
+    val angle = if (testing && LocalTabActive.current) {
+        rememberInfiniteTransition(label = "speedGauge").animateFloat(
+            0f, -82f, infiniteRepeatable(tween(600, easing = GaugeEasing), RepeatMode.Reverse), label = "needle",
+        )
+    } else null
+    Box(modifier) {
+        Icon(Ms.speedDial, null, tint = tint, modifier = Modifier.matchParentSize())
+        Icon(Ms.speedNeedle, null, tint = tint, modifier = Modifier.matchParentSize().graphicsLayer {
+            transformOrigin = TransformOrigin(480f / 960f, 560f / 960f)
+            rotationZ = angle?.value ?: 0f
+        })
     }
 }
 
@@ -531,7 +552,7 @@ fun Sw(
     val track by animateColorAsState(if (checked) trackOn else trackOff, tween(200), label = "swTrack")
     val knob by animateColorAsState(if (checked) knobOn else knobOff, tween(200), label = "swKnob")
     val x by animateDpAsState(if (checked) 18.dp else 0.dp, tween(220, easing = SwEasing), label = "swX")
-    val pulseAlpha: State<Float>? = if (busy) {
+    val pulseAlpha: State<Float>? = if (busy && LocalTabActive.current) {
         rememberInfiniteTransition(label = "swPulse")
             .animateFloat(1f, 0.35f, infiniteRepeatable(tween(700, easing = PulseEasing), RepeatMode.Reverse), label = "alpha")
     } else {

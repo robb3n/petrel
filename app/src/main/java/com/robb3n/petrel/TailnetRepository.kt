@@ -63,10 +63,12 @@ object TailnetRepository {
     /** 拉一次状态。取不到（还没就绪返回 "{}"）时清空；调用本身失败时保留上一次的数据。 */
     suspend fun refresh() {
         val gen = synchronized(lock) { generation }
-        val json = withContext(Dispatchers.IO) {
-            runCatching { Ptcore.tailnetStatus() }.onFailure { PLog.w("tailnet status failed", it) }.getOrNull()
-        } ?: return
-        val parsed = parse(json)
+        val parsed = withContext(Dispatchers.IO) {
+            runCatching { parse(Ptcore.tailnetStatus()) }
+        }.getOrElse {
+            PLog.w("tailnet status failed", it)
+            return
+        }
         synchronized(lock) {
             // 期间 VPN 可能已经停了、或已经登出：别把旧数据写回去（条件与上面清空用的是同一个）
             if (gen != generation || !CoreBridge.state.value.tailnetLive) return

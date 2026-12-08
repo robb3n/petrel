@@ -5,7 +5,6 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +43,7 @@ import com.robb3n.petrel.ui.model.buildHome
 import com.robb3n.petrel.ui.model.buildNodes
 import com.robb3n.petrel.ui.model.buildSettings
 import com.robb3n.petrel.ui.model.buildTailnet
+import com.robb3n.petrel.ui.skin.Pages
 import com.robb3n.petrel.ui.skin.TabPager
 import com.robb3n.petrel.ui.skin.shoal.ShoalSkin
 import kotlinx.coroutines.Dispatchers
@@ -132,7 +132,11 @@ fun PetrelApp(
     }
 
     // 节点数据：连接页或 tailnet 标签可见（STARTED）且 tailnet 在跑时每 5 秒拉一次；tailnet 状态一变就立刻拉
-    val polling = s.tailnetLive && onTabs && (pager.current == Tab.Home || pager.current == Tab.Tailnet)
+    // 从连接页滑到 tailnet 时会途经节点页。只按停稳的页决定轮询，途中不重启查询。
+    val polling = s.tailnetLive && onTabs && when (pager.tabs[pager.state.settledPage]) {
+        Tab.Home, Tab.Tailnet -> true
+        Tab.Nodes -> false
+    }
     LaunchedEffect(polling, s.tailnet) {
         if (!polling) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -212,9 +216,8 @@ fun PetrelApp(
     skin.Shell(tabs = if (onTabs) pager else null) {
         NavHost(nav, startDestination = Routes.TABS) {
             composable(Routes.TABS) {
-                // 三页都留在组合里（页数少），切走再切回滚动位置还在
-                HorizontalPager(pager.state, Modifier.fillMaxSize(), beyondViewportPageCount = pager.tabs.size - 1) { page ->
-                    when (pager.tabs[page]) {
+                pager.Pages(Modifier.fillMaxSize()) { tab ->
+                    when (tab) {
                         Tab.Home -> skin.Home(
                             remember(s, config, import, groups, tailnet, testing, mode, exitIp, exitIpPlace, hideRecents) {
                                 buildHome(
