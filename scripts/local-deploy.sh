@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # local-deploy.sh — stamp 之后的本地部署（AGENTS.md `## Local Deploy` 只引用本脚本，步骤只在这里写一份）：
 # 本机构建 debug 包 → 复制到桌面侧载存档 ~/Desktop/petrel/Petrel-<versionName>.apk → 经 ssh 送到接着手机的主机（默认 keystone）
-# → 用那台主机自己的 adb 覆盖安装到手机 → 装之前 Petrel 的 VPN 开着的话，装完从快捷开关把它拉起来（不弹界面）。
+# → 用那台主机自己的 adb 覆盖安装到手机 → 装之前 Petrel 的 VPN 开着的话，装完从快捷开关把它拉起来（不弹界面）；
+# 快捷开关没反应（华为）时，手机亮着屏停在桌面才从 App 拉起，起来后退回桌面。
 #
 # 为什么是 debug 包：push-config.sh、读 files/logs/ 都靠 run-as，只对 debuggable 包有效；Petrel 界面轻，不像 Mu3ic 那样
 # 需要 release 构建才流畅。为什么在远端跑 adb：同 device-smoke.sh 开头的说明。
@@ -10,7 +11,8 @@
 # stdout 只打一行：侧载存档里的 APK 路径；过程日志全走 stderr。远端只用 ~/.cache/petrel-deploy/run.* 临时目录，跑完删掉。
 #
 # 退出码：
-#   0   装好了（VPN 的恢复结果看 stderr 最后的「VPN：」一行：restored / was off / not restored（原因））
+#   0   装好了（VPN 的恢复结果看 stderr 最后的「VPN：」一行：restored / restored（快捷开关没反应，从 App 拉起）
+#       / was off / not restored（原因））
 #   1   失败：构建、复制、安装失败，或装完 crash buffer 里有本包的 FATAL EXCEPTION；环境变量取值不合法
 #   10  设备不可用：远端主机连不上，或手机不在 adb devices 里 / 未授权（APK 已经放进侧载存档）
 #
@@ -79,6 +81,37 @@ keyguard_showing() {
   grep -q 'isKeyguardShowing=true' <<<"$w"
 }
 
+screen_awake() { grep -q 'mWakefulness=Awake' <<<"$(sh_dev "dumpsys power")"; }
+
+top_activity() { sh_dev "dumpsys activity activities" | grep -m1 -E 'topResumedActivity|mResumedActivity'; }
+
+# 前台是桌面：默认桌面的包名出现在最上面那个 Activity 里。没设默认桌面时 resolve 出来的是系统的选择框，
+# 对不上，按「不是桌面」处理（宁可不拉起）
+at_launcher() {
+  local home
+  home="$(sh_dev "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME" | tail -1)"
+  home="${home%%/*}"
+  [ -n "$home" ] && [ "$home" != android ] && grep -q " ${home}/" <<<"$(top_activity)"
+}
+
+# 快捷开关点了没反应时的兜底：从 App 拉起。华为 EMUI 覆盖安装后 SystemUI 不再绑定磁贴服务，点磁贴落空
+# （docs/lessons/tile-and-device-testing.md「华为 EMUI」）。拉起会把 Petrel 的界面带到前台，所以只在屏幕亮着、
+# 前台是桌面（人没在用别的 App）时做，起来后退回桌面。stdout 只打一行「VPN：」后面的结果
+start_from_app() {
+  if ! screen_awake; then
+    echo "not restored（点了快捷开关，30 秒内没起来；屏幕没亮，没从 App 拉起）"; return
+  fi
+  if ! at_launcher; then
+    echo "not restored（点了快捷开关，30 秒内没起来；前台不是桌面，没从 App 拉起，免得打断在用的 App）"; return
+  fi
+  "$ADB" -s "$SERIAL" shell am start -n "${PKG}/.MainActivity" --ez "${PKG}.EXTRA_START" true >/dev/null 2>&1
+  local r="not restored（快捷开关没反应，从 App 拉起也没在 30 秒内起来）"
+  if wait_vpn 30; then r="restored（快捷开关没反应，从 App 拉起）"; fi
+  # 还停在 Petrel 才退回桌面：这期间人拿起手机点开了别的，就不动
+  if grep -q " ${PKG}/" <<<"$(top_activity)"; then "$ADB" -s "$SERIAL" shell input keyevent HOME >/dev/null 2>&1; fi
+  echo "$r"
+}
+
 wait_vpn() {   # wait_vpn <秒>：期间 VPN 起来就返回 0
   local deadline=$(( $(date +%s) + $1 ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -119,7 +152,7 @@ device_run() {   # device_run <apk>
       vpn="not restored（手机锁屏，磁贴被拦下：解锁后点一下快捷开关）"
     else
       "$ADB" -s "$SERIAL" shell cmd statusbar click-tile "$TILE" >/dev/null 2>&1
-      if wait_vpn 30; then vpn="restored"; else vpn="not restored（点了快捷开关，30 秒内没起来）"; fi
+      if wait_vpn 30; then vpn="restored"; else vpn="$(start_from_app)"; fi
     fi
   fi
 

@@ -153,3 +153,5 @@ a35（google_apis 镜像）上 `appops set com.robb3n.petrel ACTIVATE_VPN allow`
   - 过一阵或重启手机后会不会重新绑定；
   - `remove-tile` 再 `add-tile` 能不能恢复（会打乱人排好的磁贴位置，没试）。
 - 部署脚本没改。在华为上部署、装之前 VPN 开着时，装完从 App 的开关打开。
+- 2026-12-09 下午第二次覆盖安装（0.2.0-dev.38）现象相同。手动用 `am start -n com.robb3n.petrel/.MainActivity --ez com.robb3n.petrel.EXTRA_START true` 拉起，12 秒内 VPN 已连上、tailnet Running（华为上试过一次）。
+- 之后 `scripts/local-deploy.sh` 把它做成了兜底（`start_from_app`）：点磁贴 30 秒没起来，且屏幕亮着、前台是默认桌面时，从 App 拉起，起来后还停在 Petrel 就按 HOME 退回桌面；不满足就照旧报 `not restored` 并写明原因。兜底这段在模拟器上验过（临时副本跳过点磁贴）；华为上还没跑过，下次接上华为、开着 VPN 部署时看「VPN：」那行是不是 `restored（快捷开关没反应，从 App 拉起）`。

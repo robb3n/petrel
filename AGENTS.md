@@ -113,8 +113,8 @@ Android 常驻代理 App：把 mihomo 内核和一个内置 tailnet 节点（tsn
 
 每次提交封存并 push 之后执行（本地、可逆；对外发布不在此）：
 
-1. 在 mba 的仓库根目录跑 `scripts/local-deploy.sh`。从 hmm 封存时，在发起副本跑 `scripts/remote-verify run local-deploy --param PETREL_DEPLOY_SERIAL=<真机序列号>`（序列号在 `AGENTS.local.md`），由 mba 执行同一份部署脚本、保存侧载存档。它构建 debug 包（版本号由 git 推出，所以要在那个提交之后跑），复制到侧载存档 `$PETREL_DEPLOY_DIR/Petrel-<versionName>.apk`，经 ssh 主机上的 adb 覆盖安装到真机；装之前 Petrel 的 VPN 开着的话，装完从快捷开关把它拉起来（不弹界面，不打断前台的 App）。主机、序列号、存档目录见脚本开头的环境变量。步骤只在脚本里写一份，别在这里另写 adb 命令。
-2. 退出码：`0` 装好了，再看 stderr 最后的「VPN：」一行（`restored` / `was off` / `not restored（原因）`，锁屏时磁贴会被拦下，报给人解锁后点一下快捷开关）；`1` 构建 / 安装失败或装完有本包的 FATAL EXCEPTION；`10` 手机或 ssh 主机不可用（APK 已在侧载存档里），按部署失败处理，接好手机后重跑。
+1. 在 mba 的仓库根目录跑 `scripts/local-deploy.sh`。从 hmm 封存时，在发起副本跑 `scripts/remote-verify run local-deploy --param PETREL_DEPLOY_SERIAL=<真机序列号>`（序列号在 `AGENTS.local.md`），由 mba 执行同一份部署脚本、保存侧载存档。它构建 debug 包（版本号由 git 推出，所以要在那个提交之后跑），复制到侧载存档 `$PETREL_DEPLOY_DIR/Petrel-<versionName>.apk`，经 ssh 主机上的 adb 覆盖安装到真机；装之前 Petrel 的 VPN 开着的话，装完从快捷开关把它拉起来（不弹界面，不打断前台的 App）；快捷开关没反应时（华为），手机亮着屏、停在桌面才从 App 拉起，起来后退回桌面。主机、序列号、存档目录见脚本开头的环境变量。步骤只在脚本里写一份，别在这里另写 adb 命令。
+2. 退出码：`0` 装好了，再看 stderr 最后的「VPN：」一行（`restored` / `restored（快捷开关没反应，从 App 拉起）` / `was off` / `not restored（原因）`，锁屏时磁贴会被拦下，报给人解锁后点一下快捷开关）；`1` 构建 / 安装失败或装完有本包的 FATAL EXCEPTION；`10` 手机或 ssh 主机不可用（APK 已在侧载存档里），按部署失败处理，接好手机后重跑。
 3. 报出侧载存档路径、装上的 versionName 和 VPN 恢复结果。
 
 为什么用 debug 包：`scripts/push-config.sh`、读 `files/logs/` 都靠 `run-as`，只对 debuggable 包有效；界面轻，不需要 release 构建才流畅。
