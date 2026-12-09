@@ -150,6 +150,16 @@ func TestFrontHops(t *testing.T) {
 	}
 }
 
+func TestConfirmOnlyHopsOnTheMeasuredRoute(t *testing.T) {
+	h := healthJSON{Tailnet: &tailnetHopJSON{}, Fronts: []frontJSON{
+		{Name: "restricted"}, {Name: "measured", OK: true, MS: 40}, {Name: "standby"},
+	}}
+	confirmRouteHops(&h, []string{"restricted", "measured"}, "restricted")
+	if !h.Tailnet.ViaExit || !h.Fronts[0].ViaExit || h.Fronts[0].MS != 0 || h.Fronts[1].ViaExit || h.Fronts[2].ViaExit {
+		t.Fatalf("unexpected route evidence: %+v", h)
+	}
+}
+
 func TestWithMissing(t *testing.T) {
 	got := withMissing([]string{"f1"}, []string{"f1", "f2", "", "f3", "f2"})
 	if want := []string{"f1", "f2", "f3"}; !reflect.DeepEqual(got, want) {

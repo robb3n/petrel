@@ -87,21 +87,21 @@ fun healthVerdict(
     fronts: List<FrontGroupUi> = emptyList(),
 ): HealthVerdict {
     val leaf = exitLeaf(groups)
-    val exitName = leaf?.name
-    if (h.at == 0L) return HealthVerdict.UNKNOWN.copy(exitName = exitName, exitMs = exitMs)
+    val exitName = leaf?.chain?.lastOrNull() ?: leaf?.name
+    if (h.forRoute(groups).at == 0L) return HealthVerdict.UNKNOWN.copy(exitName = exitName, exitMs = exitMs)
     val first = groups.firstOrNull()
     val dom = h.domestic
     val ovs = h.overseas
     val base = h.baseline
     val hop = h.tailnet
-    val proxyBad = h.proxy?.bad == true || exitMs == 0
+    val proxyBad = if (h.proxy?.chain?.isNotEmpty() == true) h.proxy.bad else h.proxy?.bad == true || exitMs == 0
     // 链上的前置：出口链路去掉 ts、中转与出口自己
     val onChain = leaf?.chain?.dropLast(1)?.filter { it != TS_NODE && it !in leaf.relays }.orEmpty()
-    val badFront = h.fronts.firstOrNull { !it.ok && it.name in onChain }
+    val badFront = h.fronts.firstOrNull { !it.reachable && it.name in onChain }
     val fault: HealthFault? = when {
         dom?.bad == true && base?.bad == true && ovs?.bad == true -> HealthFault.Network
         // 只有超时才算 tailnet 这一跳断了；连上又被拒（RST）说明 tailnet 是通的，是前置自己没在服务
-        hop != null && hop.check.bad && hop.check.err == CheckErr.Timeout -> HealthFault.TailnetHop(hop.peer)
+        hop != null && !hop.viaExit && hop.check.bad && hop.check.err == CheckErr.Timeout -> HealthFault.TailnetHop(hop.peer)
         badFront != null -> frontFault(badFront.name, h, first, exitFront(groups, fronts))
         proxyBad -> {
             val others = first?.proxies.orEmpty().filter { it.name != first?.now && it.delay > 0 }
@@ -111,7 +111,7 @@ fun healthVerdict(
         dom?.bad == true -> HealthFault.Domestic(baselineOk = base?.ok == true)
         else -> null
     }
-    val relay = hop != null && hop.check.ok && hop.relayed()
+    val relay = hop != null && (hop.check.ok || hop.viaExit) && hop.relayed()
     // 到前置走中继本身就算偏慢（手机上最常见的慢因，keystone 同样标黄）
     val slow = fault == null && (relay || (exitMs > 0 && Delay(exitMs).band != Band.Ok) || (ovs?.ok == true && ovs.ms >= OVERSEAS_SLOW_MS))
     val level = when {
@@ -127,14 +127,14 @@ private fun frontFault(name: String, h: HealthData, first: ProxyGroupUi?, fg: Fr
     val group = fg?.takeIf { it.proxies.size >= 2 && it.use == name }
     if (group != null) {
         val results = group.proxies.map { p -> h.fronts.firstOrNull { it.name == p.name } }
-        if (results.all { it != null && !it.ok }) return HealthFault.FrontsAllDown(group.proxies.map { it.name }, h.tailnet?.check?.ok == true)
+        if (results.all { it != null && !it.reachable }) return HealthFault.FrontsAllDown(group.proxies.map { it.name }, h.tailnet?.check?.ok == true)
         if (group.pinned != null) {
             val alt = results.filterNotNull().filter { it.ok && it.name != name }.minByOrNull { it.ms }
             return HealthFault.FrontPinned(group.name, name, alt?.let { it.name to it.ms })
         }
     }
     val members = first?.proxies.orEmpty()
-    val bypass = members.filter { name !in it.chain && it.delay > 0 }.minByOrNull { it.delay }?.name
+    val bypass = members.filter { it.name != first?.now && name !in it.chain && it.delay > 0 }.minByOrNull { it.delay }?.name
     return HealthFault.Front(name, members.count { name in it.chain }, bypass)
 }
 
@@ -236,7 +236,7 @@ fun healthBanner(v: HealthVerdict): Banner? {
             BannerIcon.Error, "前置 ${f.name} 不通",
             buildString {
                 append("到前置这一跳不通，经它的 ${f.affected} 个出口都用不了")
-                if (f.bypass != null) append("；${f.bypass} 不经前置，是通的")
+                if (f.bypass != null) append("；${f.bypass} 不经这条前置，是通的")
                 append("。")
             },
             "换出口", BannerTarget.Nodes,
@@ -275,7 +275,7 @@ fun healthBanner(v: HealthVerdict): Banner? {
 /** 链路卡底下的黄字提示：到前置走中继时说明原因。 */
 fun relayHint(h: HealthData): String? {
     val hop = h.tailnet ?: return null
-    if (!hop.check.ok || !hop.relayed()) return null
+    if ((!hop.check.ok && !hop.viaExit) || !hop.relayed()) return null
     val via = if (hop.path == PeerPath.Relay && hop.relay.isNotEmpty()) "走 DERP 中继（${hop.relay}）" else "走中继"
     return "到前置所在的 ${hop.peer} $via。打洞成功后会自动转直连；一直是中继就去 tailnet 页看。"
 }
@@ -363,6 +363,7 @@ fun routeStops(
                     chip != null && f is HealthFault.FrontPinned ->
                         RouteStop(hop.name, "代理前置 · 固定的这条不通", StopKind.Front, CheckTone.Bad, CheckTone.Bad).also { broken = "前置不通" }
                     r == null -> RouteStop(hop.name, if (waiting) "代理前置 · …" else "代理前置", StopKind.Front, if (waiting) CheckTone.Wait else CheckTone.Idle)
+                    r.viaExit -> RouteStop(hop.name, "代理前置 · 已随出口验证", StopKind.Front, CheckTone.Ok)
                     r.ok -> RouteStop(hop.name, "代理前置 · ${r.ms} ms", StopKind.Front, bandTone(Delay(r.ms).band))
                     else -> RouteStop(hop.name, "代理前置 · 不通", StopKind.Front, CheckTone.Bad, CheckTone.Bad).also { broken = "前置不通" }
                 }.copy(chip = chip)
@@ -407,6 +408,7 @@ private fun tailnetStop(hop: Hop, t: TailnetHop?, waiting: Boolean): RouteStop {
     val path = hopPathText(t)
     val to = if (path != null) "到 ${t.peer} $path" else "到 ${t.peer}"
     return when {
+        t.viaExit -> RouteStop(hop.name, "tailnet 第一跳 · $to · 已随出口验证", StopKind.Tailnet, if (t.relayed()) CheckTone.Warn else CheckTone.Ok)
         t.check.ok -> {
             val tone = if (t.relayed() || t.check.ms >= 200) CheckTone.Warn else CheckTone.Ok
             RouteStop(hop.name, "tailnet 第一跳 · $to · ${t.check.ms} ms", StopKind.Tailnet, tone, if (tone == CheckTone.Warn) CheckTone.Warn else CheckTone.Idle)
@@ -621,9 +623,9 @@ fun buildHealthPage(s: CoreState, h: HealthData, groups: List<ProxyGroupUi>): He
             else -> "在 tailnet 里没找到这台"
         }
         items += item(
-            "tailnet 第一跳", "${t?.peer ?: "前置"} · 前置所在的 tailnet 节点", t?.check, waiting, route,
+            "tailnet 第一跳", "${t?.peer ?: "前置"} · TCP 独立探测", t?.check, waiting, route,
             okTone = { c -> if (t?.relayed() == true || c.ms >= 200) CheckTone.Warn else CheckTone.Ok },
-        )
+        ).let { row -> if (t?.viaExit == true) row.copy(result = "已随出口验证", tone = if (t.relayed()) CheckTone.Warn else CheckTone.Ok, stats = "TCP 独测 · ${row.stats}") else row }
     }
     items += item("直连基线", "www.baidu.com · 固定 DIRECT · 要 HTTP 200", h.baseline, waiting, "强制直连")
     return HealthPageUi(applies = true, checking = h.checking, items = items)

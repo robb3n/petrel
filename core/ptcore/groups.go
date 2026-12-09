@@ -429,7 +429,8 @@ func newProxyLookups(all map[string]C.Proxy, vias map[string]string) proxyLookup
 }
 
 func (l proxyLookups) entry(m C.Proxy, url string) proxyJSON {
-	chain, relays := withVias(chainOf(m.Name(), l.dialerOf, l.selectedOf), l.vias)
+	leaf := resolveSelected(m.Name(), l.selectedOf)
+	chain, relays := withVias(chainOf(leaf, l.dialerOf, l.selectedOf), l.vias)
 	return proxyJSON{
 		Name:   m.Name(),
 		Type:   m.Type().String(),
@@ -437,7 +438,7 @@ func (l proxyLookups) entry(m C.Proxy, url string) proxyJSON {
 		Relays: relays,
 		Delay:  memberDelay(m, url),
 		Addr:   m.Addr(),
-		Front:  frontGroupOf(m.Name(), l.dialerOf, l.isGroup, l.fronts),
+		Front:  frontGroupOf(leaf, l.dialerOf, l.isGroup, l.fronts),
 	}
 }
 
@@ -749,8 +750,14 @@ func lastTested(p C.Proxy, url string) time.Time {
 // force 为 false 时跳过 probeFresh 之内测过的节点，所以界面周期调用、刚测过整组、回到前台时重复调用都不浪费；
 // 切网后传 true。整组测速进行中的组不测。VPN 未运行时返回错误。
 func ProbeSelected(force bool) error {
+	_, err := probeSelected(force, "")
+	return err
+}
+
+// 体检指定主组时，本轮必测该组，直接返回这次请求的结果，避免把旧测速当作当前路径的证据。
+func probeSelected(force bool, requiredGroup string) (*checkJSON, error) {
 	if !running() {
-		return errors.New("not running")
+		return nil, errors.New("not running")
 	}
 	gen := currentGen()
 	all := tunnel.Proxies()
@@ -763,18 +770,23 @@ func ProbeSelected(force bool) error {
 		for _, m := range g.Proxies() {
 			if m.Name() == now {
 				members[now] = m
-				cands = append(cands, probeCandidate{
+				candidate := probeCandidate{
 					Group: name, Member: now, URL: url, Testing: groupTesting(name), Last: lastTested(m, url),
-				})
+				}
+				if name == requiredGroup {
+					candidate.Last, candidate.Testing = time.Time{}, false
+				}
+				cands = append(cands, candidate)
 				break
 			}
 		}
 	}
 	picks := pickProbes(cands, force, time.Now())
 	if len(picks) == 0 {
-		return nil
+		return nil, nil
 	}
 
+	var result *checkJSON
 	var wg sync.WaitGroup
 	for _, c := range picks {
 		wg.Add(1)
@@ -782,13 +794,19 @@ func ProbeSelected(force bool) error {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 			defer cancel()
-			_, _ = m.URLTest(ctx, url, nil) // 失败同样记进历史，界面显示「超时」
+			ms, err := m.URLTest(ctx, url, nil)
+			if c.Group == requiredGroup {
+				result = &checkJSON{OK: err == nil && ms > 0, MS: int(ms)}
+				if !result.OK {
+					result.Err = errTimeout
+				}
+			}
 		}(members[c.Member], c.URL)
 	}
 	wg.Wait()
 	bumpGroups(gen, "", false)
 	logf("debug", "probe selected: %d node(s), force=%v", len(picks), force)
-	return nil
+	return result, nil
 }
 
 // Refresh 是首页的刷新：预热 tailnet 第一跳，再测所有组的延迟（同 TestGroupDelay("")），阻塞到测完；

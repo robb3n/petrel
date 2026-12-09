@@ -51,7 +51,7 @@ fun connStatus(s: CoreState, configPresent: Boolean, mode: ConnMode = ConnMode.B
  * [tailnetOn] 为 false（仅代理）时 `ts` 那一跳标成 blocked。
  */
 fun chainOf(groups: List<ProxyGroupUi>, tailnetOn: Boolean = true): List<Hop> {
-    val member = currentExit(groups) ?: return emptyList()
+    val member = exitLeaf(groups) ?: return emptyList()
     val last = member.chain.lastIndex
     return member.chain.mapIndexed { i, name ->
         val role = when {
@@ -120,7 +120,7 @@ fun proxySubtitle(p: ProxyUi): String? {
 /** 出现在任意 chain 里、但不是任何已列出组成员的节点，按首次出现的顺序。 */
 fun baseNodes(groups: List<ProxyGroupUi>): List<String> {
     val members = groups.flatMap { g -> g.proxies.map { it.name } }.toSet()
-    return groups.flatMap { g -> g.proxies.flatMap { it.chain } }.distinct().filter { it !in members }
+    return groups.flatMap { g -> g.proxies.flatMap { it.chain.dropLast(1) } }.distinct().filter { it !in members }
 }
 
 fun osKind(os: String): OsKind = when (os.lowercase(Locale.ROOT)) {
@@ -416,11 +416,12 @@ fun buildNodes(
                 disabled = isTs && !tailnetOn,
                 // 底座的读数来自链路体检（「测延迟」不测它们）：体检复查中变淡
                 badge = when {
+                    isTs && hop?.viaExit == true -> routeConfirmed(health.checking)
                     isTs && hop != null -> {
                         val ms = if (hop.check.ok) hop.check.ms else 0
                         DelayView(Delay(ms).text, tsBand(ms), Delay(ms).readout, stale = health.checking)
                     }
-                    front != null -> Delay(if (front.ok) front.ms else 0).view(health.checking)
+                    front != null -> front.delayView(health.checking)
                     else -> null
                 },
             )

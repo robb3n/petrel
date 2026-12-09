@@ -36,10 +36,12 @@ data class HealthCheck(
 )
 
 /** 到前置所在 tailnet 节点的那一跳：[path] 为 null 表示在 tailnet 里没找到那台。 */
-data class TailnetHop(val check: HealthCheck, val peer: String, val path: PeerPath?, val relay: String)
+data class TailnetHop(val check: HealthCheck, val peer: String, val path: PeerPath?, val relay: String, val viaExit: Boolean = false)
 
 /** 当前出口链路上一个前置自己的测速；出口经前置组时，组里每条候选都有一条（docs/spec/front-picker.md）。 */
-data class FrontResult(val name: String, val ok: Boolean, val ms: Int)
+data class FrontResult(val name: String, val ok: Boolean, val ms: Int, val viaExit: Boolean = false) {
+    val reachable: Boolean get() = ok || viaExit
+}
 
 /** 最近一轮链路体检（docs/spec/health-check.md）。[at] 是测完的时刻（毫秒），没测过为 0。 */
 data class HealthData(
@@ -52,6 +54,12 @@ data class HealthData(
     val baseline: HealthCheck? = null,
     val fronts: List<FrontResult> = emptyList(),
 ) {
+    /** 选择已经改变时，等待新路径的体检，尤其不能把旧路径的成功借给另一条前置。 */
+    fun forRoute(groups: List<ProxyGroupUi>): HealthData {
+        val measured = proxy?.chain.orEmpty()
+        return if (measured.isEmpty() || measured == exitLeaf(groups)?.chain) this else EMPTY.copy(checking = checking)
+    }
+
     companion object {
         val EMPTY = HealthData()
     }
@@ -121,12 +129,13 @@ object HealthRepository {
                         else -> null
                     },
                     relay = t.optString("relay"),
+                    viaExit = t.optBoolean("viaExit"),
                 )
             },
             baseline = o.optJSONObject("baseline")?.let(::check),
             fronts = List(fronts.length()) { i ->
                 val f = fronts.getJSONObject(i)
-                FrontResult(f.optString("name"), f.optBoolean("ok"), f.optInt("ms"))
+                FrontResult(f.optString("name"), f.optBoolean("ok"), f.optInt("ms"), f.optBoolean("viaExit"))
             },
         )
     }

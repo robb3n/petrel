@@ -109,7 +109,8 @@ fun PetrelApp(
     val exitIp by ExitIpRepository.current.collectAsStateWithLifecycle()
     val ipCache by ExitIpRepository.cache.collectAsStateWithLifecycle()
     val filling by ExitIpRepository.filling.collectAsStateWithLifecycle()
-    val health by HealthRepository.data.collectAsStateWithLifecycle()
+    val lastHealth by HealthRepository.data.collectAsStateWithLifecycle()
+    val health = lastHealth.forRoute(groups)
     val traffic by TrafficRepository.now.collectAsStateWithLifecycle()
     val net by UnderlyingNet.kind.collectAsStateWithLifecycle()
     val skin = ShoalSkin

@@ -58,6 +58,38 @@ private fun healthy(
 )
 
 class HealthVerdictTest {
+    @Test fun restrictedFrontConfirmedByTheSelectedRoute() {
+        val groups = groupsWith()
+        val chain = groups.first().proxies.first().chain
+        val h = healthy().copy(
+            proxy = ok(312, chain = chain),
+            fronts = listOf(FrontResult(FRONT, false, 0, viaExit = true), FrontResult("standby", false, 0)),
+            tailnet = hop(check = bad()).copy(viaExit = true),
+        )
+        val v = healthVerdict(h, groups)
+        assertNull(v.fault)
+        val stops = routeStops(chainOf(groups), h, v, Delay(312), "main", "phone", NetKind.Wifi, true)
+        val front = stops.single { it.kind == StopKind.Front }
+        assertEquals(CheckTone.Ok, front.tone)
+        assertTrue(front.sub.contains("随出口验证"))
+        assertFalse(front.sub.contains("ms"))
+        assertEquals("随出口验证", h.fronts.first().delayView(false).text)
+        assertEquals("不通", h.fronts.last().delayView(false).text)
+        assertTrue(routeFlowing(stops))
+        val switched = groups.map { it.copy(now = "hk-direct") }
+        assertEquals(HealthLevel.Unknown, healthVerdict(h, switched).level)
+        assertNull(h.forRoute(switched).tailnet)
+    }
+
+    @Test fun failedFullRouteStillRaisesAnAlarmWithAFreshLookingGroupDelay() {
+        val groups = groupsWith()
+        val chain = groups.first().proxies.first().chain
+        val h = healthy().copy(proxy = bad(chain = chain))
+        val verdict = healthVerdict(h, groups)
+        assertEquals(HealthLevel.Bad, verdict.level)
+        assertTrue(verdict.fault is HealthFault.Exit)
+    }
+
     @Test fun appliesOnlyWithProxyAndRunningTailnet() {
         assertTrue(healthApplies(running(ConnMode.Both)))
         assertTrue(healthApplies(running(ConnMode.Proxy, "Disabled")))
@@ -139,7 +171,7 @@ class HealthVerdictTest {
         assertEquals("前置 $FRONT 不通", b.title)
         assertEquals("换出口", b.action)
         assertEquals(BannerTarget.Nodes, b.target)
-        assertTrue(b.desc.contains("hk-direct 不经前置"))
+        assertTrue(b.desc.contains("hk-direct 不经这条前置"))
     }
 
     @Test fun exitDownNamesTheFastestOther() {

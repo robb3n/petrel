@@ -1,5 +1,6 @@
 package com.robb3n.petrel.ui.model
 
+import com.robb3n.petrel.FrontResult
 import com.robb3n.petrel.FrontGroupUi
 import com.robb3n.petrel.HealthData
 import com.robb3n.petrel.ProxyGroupUi
@@ -58,13 +59,15 @@ internal fun FrontGroupUi.autoWord(): String = if (fallback) "自动回退" else
 private fun FrontGroupUi.autoHow(): String = if (fallback) "按顺序用第一条通的" else "每轮测速挑最快的"
 
 /** 候选的读数：体检测过的（docs/spec/health-check.md 的前置逐跳）优先，没有时用自动组自己的测速。 */
-private fun frontDelay(name: String, own: Int, h: HealthData): Delay {
-    val r = h.fronts.firstOrNull { it.name == name } ?: return Delay(own)
-    return Delay(if (r.ok) r.ms else 0)
-}
+internal fun routeConfirmed(stale: Boolean) = DelayView(
+    "随出口验证", Band.Ok, DelayReadout("随出口验证", "", timeout = false, ReadoutTone.Normal), stale,
+)
+
+internal fun FrontResult.delayView(stale: Boolean): DelayView =
+    if (viaExit) routeConfirmed(stale) else Delay(if (ok) ms else 0).view(stale)
 
 /** 体检里这条前置通不通；没测到为 null。 */
-private fun HealthData.frontOk(name: String): Boolean? = fronts.firstOrNull { it.name == name }?.ok
+private fun HealthData.frontOk(name: String): Boolean? = fronts.firstOrNull { it.name == name }?.reachable
 
 /**
  * 前置弹层。[exitName] 是经这组前置出去的当前出口（不经它时为 null），[tailnetOn] 为 false（仅代理）时经 ts 的候选变灰、不能点。
@@ -103,7 +106,7 @@ fun frontSheet(f: FrontGroupUi, h: HealthData, exitName: String?, tailnetOn: Boo
                 if (blocked) "仅代理模式下不可用" else null,
             ).joinToString(" · ").ifEmpty { null },
             inUse = pinned == null && !allDown && p.name == f.use,
-            delay = frontDelay(p.name, p.delay, h).view(h.checking),
+            delay = h.fronts.firstOrNull { it.name == p.name }?.delayView(h.checking) ?: Delay(p.delay).view(h.checking),
             selected = p.name == pinned,
             muted = blocked,
         )

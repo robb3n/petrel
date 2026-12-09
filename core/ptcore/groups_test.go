@@ -170,6 +170,20 @@ func TestChainThroughRealGroups(t *testing.T) {
 	}
 }
 
+func TestSnapshotNestedExit(t *testing.T) {
+	all := frontTestProxies(t)
+	auto := dnsTestGroup(t, "auto-exit", "fallback", all["EXIT"], all["EXIT2"])
+	region := dnsTestGroup(t, "region", "select", auto, all["EXIT"])
+	all["auto-exit"], all["region"] = auto, region
+	l := newProxyLookups(all, map[string]string{"f1": "relay"})
+	for _, member := range []C.Proxy{region, auto} {
+		got := l.entry(member, defaultTestURL)
+		if got.Name != member.Name() || got.Front != "front" || !reflect.DeepEqual(got.Chain, []string{"ts", "relay", "f1", "EXIT"}) {
+			t.Errorf("unexpected snapshot: %+v", got)
+		}
+	}
+}
+
 func TestFrontGroupOf(t *testing.T) {
 	groups := map[string]bool{"front": true, "LB": true, "PROXY": true}
 	isGroup := func(n string) bool { return groups[n] }

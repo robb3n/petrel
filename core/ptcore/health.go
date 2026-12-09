@@ -9,10 +9,12 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/component/ca"
 	"github.com/metacubex/mihomo/component/proxydialer"
 	"github.com/metacubex/mihomo/component/resolver"
@@ -75,16 +77,18 @@ type checkJSON struct {
 // tailnetHopJSON：到前置所在 tailnet 节点的那一跳。MS 是经 ts 建 TCP 连接的耗时（约一个往返）。
 type tailnetHopJSON struct {
 	checkJSON
-	Peer  string `json:"peer"`  // 前置所在的 tailnet 节点名；找不到时是前置服务器地址的主机名
-	Path  string `json:"path"`  // pathDirect / pathRelay / pathPeerRelay / pathIdle / pathOffline；找不到对端时为空
-	Relay string `json:"relay"` // DERP 区域，只有 pathRelay 时有
+	ViaExit bool   `json:"viaExit,omitempty"`
+	Peer    string `json:"peer"`  // 前置所在的 tailnet 节点名；找不到时是前置服务器地址的主机名
+	Path    string `json:"path"`  // pathDirect / pathRelay / pathPeerRelay / pathIdle / pathOffline；找不到对端时为空
+	Relay   string `json:"relay"` // DERP 区域，只有 pathRelay 时有
 }
 
 // frontJSON：当前出口链路上一个前置节点自己的测速（同组的测速 URL）。
 type frontJSON struct {
-	Name string `json:"name"`
-	OK   bool   `json:"ok"`
-	MS   int    `json:"ms"`
+	ViaExit bool   `json:"viaExit,omitempty"`
+	Name    string `json:"name"`
+	OK      bool   `json:"ok"`
+	MS      int    `json:"ms"`
 }
 
 type healthJSON struct {
@@ -195,14 +199,7 @@ func exitLeafChain(all map[string]C.Proxy) []string {
 	}
 	g, _ := selectorGroup(all[names[0]])
 	dialerOf, selectedOf := dialerLookup(all), selectedLookup(all)
-	leaf := g.Now()
-	for i := 0; i < maxChainDepth; i++ {
-		s := selectedOf(leaf)
-		if s == "" {
-			break
-		}
-		leaf = s
-	}
+	leaf := resolveSelected(g.Now(), selectedOf)
 	if leaf == "" {
 		return nil
 	}
@@ -355,19 +352,18 @@ func runHealth(force bool, mode string) healthJSON {
 	fronts = withMissing(fronts, exitFrontCandidates(all, chain))
 
 	var (
-		wg                      sync.WaitGroup
-		dom, ovs, base          checkJSON
-		hop                     *tailnetHopJSON
-		frontRes                = make([]frontJSON, len(fronts))
-		testURL                 = defaultTestURL
-		names                   = groupNames(all)
-		firstGroup, firstMember string
+		wg             sync.WaitGroup
+		dom, ovs, base checkJSON
+		hop            *tailnetHopJSON
+		frontRes       = make([]frontJSON, len(fronts))
+		testURL        = defaultTestURL
+		names          = groupNames(all)
+		firstGroup     string
+		proxy          *checkJSON
 	)
 	if len(names) > 0 {
 		firstGroup = names[0]
 		testURL = groupTestURL(all[firstGroup])
-		g, _ := selectorGroup(all[firstGroup])
-		firstMember = g.Now()
 	}
 
 	wg.Add(4)
@@ -376,7 +372,9 @@ func runHealth(force bool, mode string) healthJSON {
 	go func() { defer wg.Done(); base = directCheck(all, domesticURL, domesticCode) }()
 	go func() {
 		defer wg.Done()
-		if err := ProbeSelected(force); err != nil {
+		var err error
+		proxy, err = probeSelected(force, firstGroup)
+		if err != nil {
 			logf("warn", "health check: probe selected: %v", err)
 		}
 	}()
@@ -390,7 +388,8 @@ func runHealth(force bool, mode string) healthJSON {
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), healthTimeout)
 			defer cancel()
-			ms, err := p.URLTest(ctx, testURL, nil)
+			// 独立探测可能被前置的目标白名单拒绝，不能把它写进自动组用于选路的健康记录。
+			ms, err := adapter.NewProxy(p.Adapter()).URLTest(ctx, testURL, nil)
 			frontRes[i] = frontJSON{Name: p.Name(), OK: err == nil && ms > 0, MS: int(ms)}
 			if err != nil {
 				frontRes[i].MS = 0
@@ -412,19 +411,31 @@ func runHealth(force bool, mode string) healthJSON {
 		}
 		out.Fronts = append(out.Fronts, f)
 	}
-	// 代理线路 = 主组当前选中项的测速（ProbeSelected 刚测过它），和界面上的出口延迟是同一个数
-	if firstMember != "" {
-		if m, ok := lookupProxy(firstMember); ok {
-			if d := memberDelay(m, testURL); d >= 0 {
-				c := checkJSON{OK: d > 0, MS: d}
-				if d == 0 {
-					c.Err = errTimeout
-				}
-				out.Proxy = &c
-			}
+	// 组可能在测速期间自动回退或由人切换。仅把稳定的链作为本轮逐跳判断的依据。
+	if !slices.Equal(chain, exitLeafChain(all)) {
+		out.Tailnet, out.Fronts = nil, []frontJSON{}
+		return out
+	}
+	if proxy != nil && len(chain) > 0 {
+		proxy.Chain, _ = withVias(chain, currentVias())
+		out.Proxy = proxy
+		if proxy.OK {
+			activeFronts, tsNext := frontHops(chain, isGroupLookup(all))
+			confirmRouteHops(&out, activeFronts, tsNext)
 		}
 	}
 	return out
+}
+
+// 出口确实传输了流量，即使前置不允许独立出网、或 UDP 服务端口不接 TCP。
+// 保留单测的结果与耗时；整条线路提供可达性证据，不提供每一跳的延迟。
+func confirmRouteHops(h *healthJSON, active []string, tsNext string) {
+	for i, f := range h.Fronts {
+		h.Fronts[i].ViaExit = !f.OK && slices.Contains(active, f.Name)
+	}
+	if h.Tailnet != nil {
+		h.Tailnet.ViaExit = !h.Tailnet.OK && tsNext != ""
+	}
 }
 
 func healthClient(dial func(ctx context.Context, network, addr string) (net.Conn, error)) *http.Client {
