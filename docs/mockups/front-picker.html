@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Petrel · 前置：自动 / 固定</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500&family=Rubik:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400..600,0..1,0&display=block">
+<style>
+/* ── 页面外壳（不是 App 的一部分），同 keystone-parity.html ── */
+:root{--pg:#DCD3C4;--pgTx:#2A2217;--pgTx2:#776A54;--pgCard:#EBE3D6;--pgLine:#CBBFAC;--pgOn:#2A2217;--pgOnTx:#FFF6E0}
+body.dark{--pg:#0E0D0A;--pgTx:#EDE4D6;--pgTx2:#A3977F;--pgCard:#1D1A14;--pgLine:#2E281F;--pgOn:#EDE4D6;--pgOnTx:#14120E}
+body{margin:0;background:var(--pg);color:var(--pgTx);font:14px/1.6 "Rubik","Noto Sans SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.page{max-width:1320px;margin:0 auto;padding:36px 40px 90px}
+.eyebrow{font:500 11px/1.4 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.12em;color:var(--pgTx2)}
+h1{font:700 26px/1.3 "Rubik","Noto Sans SC",sans-serif;margin:10px 0 10px}
+.intro{max-width:900px;color:var(--pgTx2);margin:0}
+.intro code,.note code,td code,ol.ask code,ul.plain code{font:500 12px "JetBrains Mono",monospace;background:var(--pgCard);padding:1px 5px;border-radius:5px;color:var(--pgTx)}
+h2{font:700 19px/1.35 "Rubik","Noto Sans SC",sans-serif;margin:46px 0 6px}
+.h2sub{color:var(--pgTx2);margin:0 0 18px;max-width:900px}
+table.cmp{border-collapse:collapse;width:100%;max-width:1100px;font-size:13px;line-height:1.55}
+table.cmp th{text-align:left;font-weight:600;color:var(--pgTx2);font-size:12px;padding:8px 10px;border-bottom:1px solid var(--pgLine)}
+table.cmp td{padding:9px 10px;border-bottom:1px solid var(--pgLine);vertical-align:top}
+.ctl{position:sticky;top:0;z-index:30;background:var(--pg);padding:12px 0 10px;margin-top:26px;border-bottom:1px solid var(--pgLine);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.grp{display:inline-flex;align-items:center;gap:8px}
+.grp>span{font-size:12px;color:var(--pgTx2)}
+.seg{display:inline-flex;background:var(--pgCard);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:none;font:500 12px/1 "Rubik","Noto Sans SC",sans-serif;padding:7px 11px;border-radius:999px;color:var(--pgTx);cursor:pointer;text-box:trim-both cap alphabetic}
+.seg button.on{background:var(--pgOn);color:var(--pgOnTx)}
+.seg button:disabled{opacity:.4;cursor:default}
+.cols{display:flex;gap:30px;align-items:flex-start;flex-wrap:wrap}
+.col{width:390px;flex:none}
+.col h4{font:600 13.5px/1.4 "Rubik","Noto Sans SC",sans-serif;margin:0}
+.col .cn{font-size:11.5px;line-height:1.5;color:var(--pgTx2);margin:2px 0 12px;min-height:34px}
+.frame{border-radius:36px;overflow:hidden;box-shadow:0 30px 60px -30px rgba(40,28,10,.5),0 0 0 1px rgba(40,28,10,.14)}
+.none{width:390px;box-sizing:border-box;padding:40px 28px;border-radius:36px;background:var(--pgCard);color:var(--pgTx2);font-size:13px;line-height:1.7}
+.note{max-width:900px;margin:22px 0 0;padding-left:20px;font-size:13px;line-height:1.7}
+.note li{margin:3px 0}
+.note b{font-weight:600}
+ol.ask{max-width:900px;padding-left:22px;font-size:13.5px;line-height:1.7}
+ol.ask li{margin:10px 0}
+ol.ask .rec{display:block;color:var(--pgTx2);font-size:12.5px}
+ul.plain{max-width:900px;padding-left:20px;font-size:13px;line-height:1.7}
+
+/* ── Petrel Shoal：token 抄 docs/spec/assets/ui-skins/src/Main.dc.html（同 keystone-parity.html） ── */
+.phone{--wall:#E9E1D3;--sf:#FEF6EE;--sf2:#F6ECDF;--sf3:#ECE0CF;--tx:#2A2217;--tx2:#8A7C65;--hair:#EADFCF;--em:#B1A48E;--ol:#705A0F;--onol:#FFF6E0;--gold:#D4B35B;--butter:#F6DE96;--butterInk:#2A1800;--brown:#665A42;--brownInk:#F2E6CF;--sage:#4E604E;--sageInk:#DCEADA;--mint:#CCEAC6;--mintInk:#1F3B22;--red:#B4181E;--redInk:#FFF1EC;--pink:#F4C9C4;--pinkInk:#6B0F12;--knob:#B7AA95;--heroA:#705A0F;--heroB:#8F7420;--heroC:#C9A64C;--s0:#705A0F;--s2:#8A6A12;--s3:#4E604E;--okDot:#4F9A5B;--okRail:#A9C4A6;--warnDot:#C9A64C;--scrim:rgba(42,30,10,.42);--shIsle:0 16px 32px -18px rgba(70,48,18,.40),0 2px 6px rgba(70,48,18,.10),0 0 0 .5px rgba(70,48,18,.08);--shPill:0 2px 3px -1px rgba(70,48,18,.38),0 0 0 .5px rgba(70,48,18,.07);--shSheet:0 -14px 34px -16px rgba(70,48,18,.5);--ui:"Rubik","Noto Sans SC","PingFang SC",system-ui,sans-serif;--disp:"Oswald","Rubik","Noto Sans SC",sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;width:390px;min-height:844px;position:relative;background:var(--wall);color:var(--tx);font-family:var(--ui);font-size:14px;line-height:1.35;padding-bottom:96px;box-sizing:border-box}
+.phone.screen{height:844px;min-height:0;overflow:hidden}
+.phone[data-theme="dark"]{--wall:#14120E;--sf:#221E18;--sf2:#2B261E;--sf3:#383126;--tx:#EDE4D6;--tx2:#A3977F;--hair:#302A21;--em:#7C715F;--ol:#D4B35B;--onol:#2A1800;--butter:#4A3E1E;--butterInk:#F6DE96;--brown:#6B5E45;--brownInk:#F2E6CF;--sage:#4E604E;--sageInk:#DCEADA;--mint:#2C4230;--mintInk:#CCEAC6;--red:#E0787C;--redInk:#FFF1EC;--pink:#4A2422;--pinkInk:#F4C9C4;--knob:#7C715F;--heroA:#3B300F;--heroB:#5E4E14;--heroC:#8F7420;--s0:#D4B35B;--s2:#C9B48A;--s3:#9DBB9D;--okDot:#6DB077;--okRail:#3F5A42;--warnDot:#D4B35B;--scrim:rgba(0,0,0,.6);--shIsle:0 16px 32px -18px rgba(0,0,0,.75),0 0 0 .5px rgba(255,240,210,.07);--shPill:0 2px 4px -1px rgba(0,0,0,.6),0 0 0 .5px rgba(255,240,210,.07);--shSheet:0 -14px 34px -16px rgba(0,0,0,.8),0 0 0 .5px rgba(255,240,210,.07)}
+.phone *{box-sizing:border-box}
+.ms{font-family:"Material Symbols Rounded";font-weight:normal;font-style:normal;font-size:20px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;direction:ltr;font-feature-settings:"liga";font-variation-settings:"FILL" 0,"wght" 500;user-select:none;flex:none}
+.ms.f{font-variation-settings:"FILL" 1,"wght" 500}
+.appbar{height:56px;display:flex;align-items:center;gap:8px;padding:0 8px 0 18px}
+.appbar h1{margin:0;font:600 20px/1.2 var(--ui);letter-spacing:.01em}
+.sp{flex:1}
+.ib{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--tx2);flex:none}
+.ib .ms{font-size:22px}
+.body{padding:4px 12px 0}
+.tag{display:inline-block;font:500 10.5px/1 var(--ui);padding:6px 7px;border-radius:999px;background:var(--sf2);color:var(--tx2);flex:none;white-space:nowrap;text-box:trim-both cap alphabetic}
+.tag.live{background:var(--mint);color:var(--mintInk)}
+.tag.warn{background:var(--butter);color:var(--butterInk)}
+.tag.bad{background:var(--pink);color:var(--pinkInk)}
+.tag.live::before,.tag.warn::before,.tag.bad::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px;vertical-align:1px}
+.tag.live::before{background:var(--okDot)}.tag.warn::before{background:var(--warnDot)}.tag.bad::before{background:var(--red)}
+.lat{display:inline-block;font:500 12px/1 var(--ui);font-variant-numeric:tabular-nums;padding:6px 8px;border-radius:999px;flex:none;white-space:nowrap;text-box:trim-both cap alphabetic}
+.lat.ok{background:var(--mint);color:var(--mintInk)}.lat.warn{background:var(--butter);color:var(--butterInk)}.lat.bad{background:var(--pink);color:var(--pinkInk)}.lat.idle{background:var(--sf3);color:var(--tx2)}
+.foot{margin:10px 6px 0;font-size:11.5px;line-height:1.5;color:var(--tx2)}
+.mini{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px 0 8px;border-radius:999px;background:var(--sf2);font:500 12px/1 var(--ui);color:var(--tx);flex:none;white-space:nowrap}
+.mini .ms{font-size:16px}
+.mini.end{padding:0 6px 0 10px}
+.mini.onwall{background:var(--sf);box-shadow:var(--shPill);height:32px;padding:0 12px 0 10px;font-size:12.5px}
+.mini.onwall .ms{font-size:17px;margin-top:-2px}
+.sw{width:42px;height:24px;border-radius:999px;background:var(--sf3);position:relative;flex:none}
+.sw i{position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:var(--knob)}
+.sw.on i{transform:translateX(18px)}
+.tile{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none}
+.tile .ms{font-size:20px}
+.t-ol{background:var(--ol);color:var(--onol)}.t-mint{background:var(--mint);color:var(--mintInk)}.t-sage{background:var(--sage);color:var(--sageInk)}.t-brown{background:var(--brown);color:var(--brownInk)}
+.isle{background:var(--sf);border-radius:24px;padding:14px;box-shadow:var(--shIsle);margin-bottom:12px}
+.isle.tight{padding:6px}
+.ph{display:flex;align-items:center;gap:10px}
+.ph>div{flex:1;min-width:0}
+.ph h3{margin:0;font:600 15px/1.25 var(--ui)}
+.ph p{margin:2px 0 0;font-size:12px;color:var(--tx2);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card{background:var(--sf2);border-radius:16px;padding:6px;margin-top:12px}
+.list{display:flex;flex-direction:column;gap:2px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;width:100%}
+.row>.ms{font-size:19px;color:var(--tx2)}
+.row .g{flex:1;min-width:0}
+.row b{display:block;font-weight:500;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small{display:block;color:var(--tx2);font-size:11.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small.wrap{white-space:normal}
+.row small.bad{color:var(--red)}
+.row .end{font-size:12.5px;color:var(--tx2);flex:none;display:flex;align-items:center;gap:1px;font-variant-numeric:tabular-nums}
+.row .end .ms{font-size:18px;margin-top:-2px}
+.row.sel{background:var(--butter)}
+.row.sel>.ms,.row.sel b{color:var(--butterInk)}
+.row.sel small{color:var(--butterInk);opacity:.78}
+.row.pick{cursor:pointer}
+.lbl{font:600 11px/1 var(--ui);letter-spacing:.08em;color:var(--tx2);margin:16px 6px 8px;display:flex;align-items:baseline;gap:6px}
+.lbl em{font-style:normal;font-weight:500;letter-spacing:.02em;color:var(--em);font-size:10.5px}
+.fnav{position:absolute;left:12px;right:12px;bottom:16px;height:56px;background:var(--sf);border-radius:999px;box-shadow:var(--shIsle);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px;z-index:5}
+.fnav a{border-radius:999px;display:flex;align-items:center;justify-content:center;gap:6px;font:500 13px/1 var(--ui);color:var(--tx2)}
+.fnav a .ms{font-size:21px;margin-top:-1px}
+.fnav a.on{background:var(--ol);color:var(--onol)}
+.fnav a.on .ms{font-variation-settings:"FILL" 1,"wght" 500}
+
+/* 状态卡（已实现，37dd8c1） */
+.hero{border-radius:24px;padding:18px 16px 14px;margin-bottom:12px;color:#FFF6E0;background:linear-gradient(135deg,var(--heroA) 0%,var(--heroB) 55%,var(--heroC) 100%);box-shadow:var(--shIsle)}
+.htop{display:flex;align-items:flex-start;gap:12px}
+.htop>div{flex:1;min-width:0}
+.gret{font:600 22px/1.25 var(--ui)}
+.hero .sub{font-size:12px;line-height:1.45;opacity:.85;margin-top:4px}
+.hero .sw{margin-top:2px}
+.hero .sw.on{background:#FFF6E0}
+.hero .sw.on i{background:#705A0F}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.stat{background:var(--sf);border-radius:14px;padding:8px 10px 7px;color:var(--tx)}
+.stat .v{font:500 22px/25px var(--disp);letter-spacing:.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat .v small{font:500 12px var(--ui);color:var(--tx2);margin-left:3px;letter-spacing:0}
+.stat .k{font-size:10.5px;line-height:1.35;color:var(--tx2);margin-top:2px}
+.stat.s0 .v{color:var(--s0)}
+.stat .v.zh{font:600 17px/25px var(--ui)}
+.stat.bad{background:var(--pink)}
+.stat.bad .v,.stat.bad .k{color:var(--pinkInk)}
+.stat .k.ax{display:flex;align-items:center;gap:3px}
+.stat .k.ax .ms{font-size:13px;margin-top:-2px}
+.stat.ok .k.ax .ms{color:var(--okDot)}
+.stat.wait .v{color:var(--tx2)}
+.stat.wait .k.ax .ms{color:var(--em)}
+.hcap{display:flex;align-items:baseline;justify-content:space-between;margin-top:10px;font-size:11.5px;line-height:16px;color:rgba(255,246,224,.82)}
+.hcap .more{color:#FFF6E0;font-weight:500;display:inline-flex;align-items:center}
+.hcap .more .ms{font-size:16px;margin-right:-4px}
+.ban{background:var(--pink);color:var(--pinkInk);border-radius:20px;padding:12px 14px 14px 12px;margin-bottom:12px;display:flex;gap:10px;align-items:flex-start;box-shadow:var(--shIsle)}
+.ban>.ms{font-size:20px}
+.ban .g{flex:1;min-width:0}
+.ban b{display:block;font:600 14px/20px var(--ui)}
+.ban p{margin:2px 0 0;font-size:12px;line-height:1.5;opacity:.9}
+.ban .act{display:inline-block;margin-top:10px;font:500 12.5px/1 var(--ui);padding:8px 12px;border-radius:999px;background:var(--pinkInk);color:var(--pink);text-box:trim-both cap alphabetic;cursor:pointer}
+
+/* 当前链路（已实现）：本机 → ts → 前置 → 出口 → 外网，每站一颗状态点 */
+.route{position:relative;isolation:isolate;margin-top:12px;background:var(--sf2);border-radius:16px;padding:6px;display:flex;flex-direction:column;gap:2px}
+.stop{position:relative;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px}
+.stop .dot{position:relative;z-index:3;width:11px;height:11px;border-radius:50%;flex:none;margin:0 4px;box-shadow:0 0 0 3px var(--sf2)}
+.stop.sel{background:var(--butter)}
+.stop.sel .dot{box-shadow:0 0 0 3px var(--butter)}
+.dot{background:var(--knob)}.dot.ok{background:var(--okDot)}.dot.bad{background:var(--red)}.dot.warn{background:var(--warnDot)}
+.stop .g{flex:1;min-width:0}
+.stop b{display:block;font-weight:500;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stop.sel b{color:var(--butterInk)}
+.stop small{display:block;color:var(--tx2);font-size:11.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stop.sel small{color:var(--butterInk);opacity:.78}
+.stop small.bad{color:var(--red);opacity:1}
+.stop small.warn{color:var(--s2);opacity:1}
+.stop.grp b{color:var(--tx2)}
+.rail{position:absolute;z-index:2;border-radius:1px;pointer-events:none}
+.rail.ok{background:var(--okRail)}.rail.un{background:var(--sf3)}.rail.warn{background:var(--warnDot)}
+.rail.bad{background:repeating-linear-gradient(to bottom,var(--red) 0 4px,transparent 4px 8px)}
+.flow{position:absolute;z-index:4;left:0;top:0;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--okDot);box-shadow:0 0 6px 2px rgba(79,154,91,.45);animation:flow 2.2s cubic-bezier(.45,0,.55,1) infinite alternate;pointer-events:none}
+@keyframes flow{from{transform:translate(var(--x0),var(--y0))}to{transform:translate(var(--x1),var(--y1))}}
+/* 字的行高钉成 17px；图标盒子 16px 高，中线比第一行高半个像素：
+   盒子同高时图标比字低 0.74–0.76px（1x）/ 0.24–0.26px（2x），16px 高后两种像素比都差 0.25px 上下 */
+.hint{display:flex;gap:6px;align-items:flex-start;margin:10px 4px 0;font-size:11.5px;line-height:17px;color:var(--tx2)}
+.hint .ms{font-size:15px;line-height:16px;height:16px}
+.hint.warn{color:var(--s2)}
+
+/* 新：前置那一站右边的「自动 ▾ / 固定 ▾」 */
+.fchip{display:inline-flex;align-items:center;gap:1px;height:26px;padding:0 5px 0 10px;border-radius:999px;background:var(--sf);box-shadow:var(--shPill);font:500 12px/1 var(--ui);color:var(--tx);flex:none;white-space:nowrap;cursor:pointer}
+.fchip .ms{font-size:17px;color:var(--tx2)}
+.fchip.fixed{background:var(--ol);color:var(--onol);box-shadow:none}
+.fchip.fixed .ms{color:var(--onol)}
+.stop .fchip{margin-left:2px}
+
+/* 新：前置弹层（底部） */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:8}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:9;background:var(--sf);border-radius:28px 28px 0 0;padding:6px 12px 22px;box-shadow:var(--shSheet)}
+.grab{width:34px;height:4px;border-radius:2px;background:var(--sf3);margin:6px auto 14px}
+.sheet .ph{padding:0 4px}
+.sheet .foot{margin-top:12px}
+.row .use{color:var(--mintInk)}
+.row.sel .use{color:var(--butterInk)}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="eyebrow">PETREL · SHOAL · 前置：自动 / 固定 · 第 1 版 · 2026-12-09</div>
+  <h1>连接页、节点页：前置看得见在用哪条，也能换</h1>
+  <p class="intro">照 keystone 顶栏、MihomoBar（12-09）的前置菜单做。手机配置今天只有一条前置（<code>tc-u-se-ss-front</code>，经 <code>ts</code>），所以<b>只有一条时一切照旧，没有菜单</b>（上面「情况」切到「只有一条（今天）」）；其余画的是以后配置里前置变成一组之后的样子。第二条前置 <code>alt-ss-front</code>、前置组名 <code>front</code> / <code>front-auto</code>、所有延迟都是示意。「现在」一栏是<b>配置里加了前置组、界面不改</b>时当前构建（37dd8c1）会显示的样子。</p>
+
+  <div class="ctl" id="ctl"></div>
+
+  <h2>一 · 连接页</h2>
+  <p class="h2sub">前置那一站合成一站，写正在用的那条；右边「自动 ▾ / 固定 ▾」点开是前置弹层（第三栏）。弹层里点一行，几栏一起变。</p>
+  <div class="cols">
+    <div class="col"><h4>现在（配置里加了前置组，界面不改）</h4><p class="cn">组名被当成一站一站画出来，没读数；固定的那条断了只说「前置不通」</p><div class="frame" id="homeNow"></div></div>
+    <div class="col"><h4>建议</h4><p class="cn">组折进一站；体检每轮测组里每一条</p><div class="frame" id="homeNew"></div></div>
+    <div class="col"><h4>建议 · 点开前置</h4><p class="cn">底部弹层；点一行就切，关掉弹层即生效</p><div id="sheetCol"></div></div>
+  </div>
+  <ul class="note" id="homeNotes"></ul>
+
+  <h2>二 · 节点页</h2>
+  <p class="h2sub">「现在」：前置组是 select 时会被当成第二个出口组列出来，还写着「当前出站」。</p>
+  <div class="cols">
+    <div class="col"><h4>现在（配置里加了前置组，界面不改）</h4><p class="cn">固定的语义切到「不通也不换」时配置里有 select 组，切到另一种时没有</p><div class="frame" id="nodesNow"></div></div>
+    <div class="col"><h4>建议</h4><p class="cn">前置组不进出口列表；链路底座的前置一行点开同一个弹层</p><div class="frame" id="nodesNew"></div></div>
+  </div>
+  <ul class="note">
+    <li><b>出口列表只列出口组</b>：只被 <code>dialer-proxy</code> 引用的 select 组（前置组）不再当成出口组列出。现在 <code>groupNames</code> 把所有 select 组都列出来、第一个组当出口，前置组写在 PROXY 前面时连接页会把前置当成出口。</li>
+    <li><b>出口行的副标题</b>折掉组名，写正在用的前置：「经 ts → tc-u-se-ss-front」。</li>
+    <li><b>链路底座的前置一行</b>：名字是正在用的那条，副标题「代理前置 · N 条可选」，右边延迟加「自动 ▾ / 固定 ▾」，点开同一个弹层。不再写「不在任何 select 组里」。</li>
+  </ul>
+
+  <h2>三 · 磁贴与常驻通知</h2>
+  <p class="h2sub">样式不变，只加两种文案；自动换了前置不算毛病，读数照常。</p>
+  <table class="cmp"><thead><tr><th>情况</th><th>磁贴副标题</th><th>通知标题</th><th>通知正文</th></tr></thead><tbody id="sysRows"></tbody></table>
+
+  <h2>要你定的</h2>
+  <ol class="ask">
+    <li><b>「固定」是「不通也不换」还是「不通时临时绕开」？</b>上面「固定的语义」切着看，情况切到「alt 不通」、选的是「固定 alt」最明显。
+      <span class="rec">建议「不通也不换」，和 keystone、MihomoBar 同一个意思：配置里把前置写成 select 包一个自动组（同 mba 12-09 的写法），Petrel 认出这种写法才给「固定」；前置是裸的 url-test / fallback 组时，弹层只看不点（写着在用哪条）。「临时绕开」用的是 mihomo 自带的钉住，配置不用改，但同一个「固定」在三个客户端上意思不一样；fallback 组的钉住还会在那条断一次后自己解除。MihomoBar 那一轮也是因为这个没选它。</span></li>
+  </ol>
+
+  <h2>实现上要先知道的</h2>
+  <ul class="plain">
+    <li><b>认前置组</b>：当前出口的 <code>dialer-proxy</code> 指向的组。select 恰好包一个 url-test / fallback 组 → 能固定（同 MihomoBar <code>ProxyGraph</code> 的判定）；裸 url-test / fallback → 只读；不是组、或组里只有一条 → 没有菜单。Go 层在组的 JSON 里给出前置组：类型、候选、在用、固定的是哪条。</li>
+    <li><b>链路折叠</b>：现在 <code>chainOf</code> 穿过组时把组名也放进链（<code>ts → 叶子 → front-auto → front → 出口</code>），界面把它们当成三个前置。改成组只标在叶子那一站上。</li>
+    <li><b>体检</b>：现在每轮只测链上那条前置；改成测前置组里每一条（多一两次 URL test），弹层的读数、「固定的前置不通」横幅里「另一条是通的」都靠它。结论加一种「固定的前置不通」，和「前置不通」同一级。</li>
+    <li><b>切前置</b>就是对 select 组 <code>SelectProxy</code>：已有的关连接、刷 DNS 照用（<code>dns_routes_test.go</code> 测过 dialer-proxy 组切换）。</li>
+    <li><b>仅代理模式</b>：经 <code>ts</code> 的前置在弹层里变灰、写「仅代理模式下不可用」，同节点页现在的写法。</li>
+    <li>前置名属于配置内容，切前置的日志只记「切了前置、关了几条连接」，同现有规则。</li>
+  </ul>
+</div>
+
+<script>
+const Q = new URLSearchParams(location.search)
+const CTL = [
+  { k: 'scen', l: '情况', o: [['ok', '都通'], ['tcdown', 'tc-u-se 不通'], ['altdown', 'alt 不通'], ['bothdown', '两条都不通'], ['single', '只有一条（今天）'], ['testing', '体检中']] },
+  { k: 'pin', l: '选的是', o: [['', '自动'], ['tcuse', '固定 tc-u-se'], ['alt', '固定 alt']] },
+  { k: 'fix', l: '固定的语义', o: [['hard', '不通也不换（同 keystone）'], ['soft', '不通时临时绕开（mihomo 自带）']] },
+  { k: 'kind', l: '自动组', o: [['urltest', '最快 url-test'], ['fallback', '回退 fallback']] },
+  { k: 'theme', l: '明暗', o: [['light', '浅'], ['dark', '深']] },
+]
+const S = {}
+for (const g of CTL) S[g.k] = Q.get(g.k) ?? g.o[0][0]
+
+const EXIT = 'tokyo-iij-via-tcuse'
+const F = {
+  tcuse: { n: 'tc-u-se-ss-front', host: 'tc-u-se', ts: 38, exit: 408, out: 612 },
+  alt: { n: 'alt-ss-front', host: 'alt', ts: 52, exit: 655, out: 840 },
+}
+const ORDER = ['tcuse', 'alt']
+// 每种情况下两条前置各自的测速（经 ts 到前置这一段）；0 = 不通
+const SCEN = {
+  ok: { tcuse: 121, alt: 344 },
+  tcdown: { tcuse: 0, alt: 344 },
+  altdown: { tcuse: 121, alt: 0 },
+  bothdown: { tcuse: 0, alt: 0 },
+  single: { tcuse: 121 },
+  testing: { tcuse: 121, alt: 344 },
+}
+
+const ms = n => `<span class="ms">${n}</span>`
+const msf = n => `<span class="ms f">${n}</span>`
+const band = v => v < 0 ? 'idle' : v === 0 ? 'bad' : v < 1000 ? 'ok' : v < 2000 ? 'warn' : 'bad'
+const lat = v => v < 0 ? '<span class="lat idle">…</span>' : `<span class="lat ${band(v)}">${v === 0 ? '不通' : v + ' ms'}</span>`
+
+// ───────── 推导：在用哪条、出没出毛病 ─────────
+function derive() {
+  const sc = SCEN[S.scen], single = S.scen === 'single', testing = S.scen === 'testing'
+  const keys = single ? ['tcuse'] : ORDER
+  const alive = k => (sc[k] || 0) > 0
+  const hard = S.fix === 'hard', fb = S.kind === 'fallback'
+  const autoPick = () => {
+    const up = keys.filter(alive)
+    if (!up.length) return null
+    return fb ? up[0] : up.reduce((a, b) => (sc[b] < sc[a] ? b : a))
+  }
+  let pin = single ? '' : S.pin
+  let pinCleared = false, detour = false, pinDead = false
+  if (pin && !hard && fb && !alive(pin)) { pinCleared = true; pin = '' }
+  let use
+  if (pin) {
+    if (alive(pin)) use = pin
+    else if (hard) { use = pin; pinDead = true }
+    else { use = autoPick(); detour = true }
+  } else use = autoPick()
+  const allDown = !keys.some(alive)
+  if (allDown) use = pin || keys[0]
+  const down = allDown || pinDead
+  const deadOthers = keys.filter(k => !alive(k) && k !== use)
+  return { sc, single, testing, keys, alive, hard, fb, pin, pinCleared, detour, pinDead, use, allDown, down, deadOthers, autoWord: fb ? '自动回退' : '自动最快' }
+}
+
+// ───────── 共用的几块 ─────────
+function appbar(d) {
+  const tag = d.testing ? ['live', '已连接'] : d.down ? ['bad', '异常'] : ['live', '已连接']
+  return `<header class="appbar"><h1>Petrel</h1><span class="tag ${tag[0]}">${tag[1]}</span><span class="sp"></span><span class="ib">${ms('refresh')}</span><span class="ib">${ms('settings')}</span></header>`
+}
+function fnav(on) {
+  const it = [['power_settings_new', '连接'], ['hub', '节点'], ['lan', 'tailnet']]
+  return `<nav class="fnav">${it.map(([i, l], k) => `<a class="${k === on ? 'on' : ''}">${ms(i)}${l}</a>`).join('')}</nav>`
+}
+function cell(label, st, v) {
+  const icon = st === 'ok' ? 'check_circle' : st === 'bad' ? 'cancel' : 'progress_activity'
+  const val = st === 'bad' ? '<span class="v zh">不通</span>' : st === 'wait' ? '<span class="v">…</span>' : `<span class="v">${v}<small>ms</small></span>`
+  return `<div class="stat s0 ${st}">${val}<div class="k ax">${st === 'ok' ? msf(icon) : ms(icon)}${label}</div></div>`
+}
+function hero(d, sum) {
+  const f = F[d.use]
+  const c = d.testing ? [['wait'], ['wait'], ['wait']] : d.down ? [['ok', 46], ['bad'], ['bad']] : [['ok', 46], ['ok', f.exit], ['ok', f.out]]
+  const cap = d.testing ? '链路体检 · 第一轮还没回来' : '链路体检 · 3 秒前 · 30 秒一轮'
+  return `<section class="hero"><div class="htop"><div><div class="gret">已连接</div><div class="sub">${sum}</div></div><span class="sw on"><i></i></span></div>
+    <div class="stats">${cell('国内访问', ...c[0])}${cell('代理线路', ...c[1])}${cell('海外访问', ...c[2])}</div>
+    <div class="hcap"><span>${cap}</span><span class="more">详情${ms('chevron_right')}</span></div></section>`
+}
+function banner(b) {
+  return b ? `<section class="ban">${ms(b[0])}<div class="g"><b>${b[1]}</b><p>${b[2]}</p><span class="act">${b[3]}</span></div></section>` : ''
+}
+function routeIsle(stopsHtml, hint) {
+  return `<section class="isle"><div class="ph"><span class="tile t-ol">${ms('alt_route')}</span><div><h3>当前链路</h3><p>PROXY · 手动选择 · 1 个节点</p></div><span class="mini end">切换${ms('chevron_right')}</span></div>
+    <div class="route" data-route>${stopsHtml}</div>${hint || ''}</section>`
+}
+function stop(p) {
+  const subCls = p.subk || (p.k === 'bad' ? 'bad' : p.k === 'warn' ? 'warn' : '')
+  return `<div class="stop${p.sel ? ' sel' : ''}${p.grp ? ' grp' : ''}"><span class="dot ${p.k}" data-k="${p.k}"></span><div class="g"><b>${p.n}</b><small class="${subCls}">${p.s}</small></div>${p.trail || ''}</div>`
+}
+function tsStop(d) {
+  const f = F[d.use]
+  return d.testing ? { k: '', n: 'ts', s: 'tailnet 第一跳 · …' } : { k: 'ok', n: 'ts', s: `tailnet 第一跳 · 到 ${f.host} 直连 · ${f.ts} ms` }
+}
+function exitStop(d, broken) {
+  const f = F[d.use]
+  if (d.testing) return { k: '', n: EXIT, s: '出口 · PROXY 当前选中', sel: true, trail: lat(-1) }
+  if (broken) return { k: '', n: EXIT, s: `出口 · ${broken}，测不到`, sel: true, trail: '<span class="lat bad">不通</span>' }
+  return { k: 'ok', n: EXIT, s: '出口 · PROXY 当前选中', sel: true, trail: lat(f.exit) }
+}
+function netStop(d, broken) {
+  if (d.testing) return { k: '', n: '外网', s: '…' }
+  if (broken) return { k: 'bad', n: '外网', s: '不通' }
+  return { k: 'ok', n: '外网', s: `Google 204 · ${F[d.use].out} ms` }
+}
+const LOCAL = { k: 'ok', n: '本机', s: 'pjd110 · Wi‑Fi' }
+
+// ───────── 连接页 · 现在（当前构建遇上前置组） ─────────
+function chainNow(d) {
+  // 当前构建：chainOf 穿过组时组名也进链；select 包一层时，选了自动是 叶子 → front-auto → front
+  if (d.single) return [['tcuse', 'leaf']]
+  const leafKey = d.hard && d.pin ? d.pin : (d.use || 'tcuse')
+  const c = [[leafKey, 'leaf']]
+  if (d.hard && !d.pin) c.push(['front-auto', 'grp'])
+  c.push(['front', 'grp'])
+  return c
+}
+function homeNow(d) {
+  const chain = chainNow(d)
+  const leaf = chain[0][0]
+  const leafMs = d.sc[leaf] || 0
+  let broken = null
+  const st = [LOCAL, tsStop({ ...d, use: leaf })]
+  for (const [k, kind] of chain) {
+    if (kind === 'grp') { st.push({ k: '', n: k, s: d.testing ? '代理前置 · …' : broken ? `代理前置 · ${broken}，测不到` : '代理前置', grp: true }); continue }
+    if (d.testing) st.push({ k: '', n: F[k].n, s: '代理前置 · …' })
+    else if (leafMs > 0) st.push({ k: 'ok', n: F[k].n, s: `代理前置 · ${leafMs} ms` })
+    else { st.push({ k: 'bad', n: F[k].n, s: '代理前置 · 不通' }); broken = '前置不通' }
+  }
+  const dd = { ...d, use: leaf }
+  st.push(exitStop(dd, broken), netStop(dd, broken))
+  const sum = d.testing ? 'tailnet 与代理就绪 · 体检中…' : broken ? '前置不通 · 经它的出口都用不了' : 'tailnet 与代理就绪 · 真实出口正常'
+  const ban = !d.testing && broken ? ['error', `前置 ${F[leaf].n} 不通`, '到前置这一跳不通，经它的 1 个出口都用不了。', '换出口'] : null
+  return `<div class="phone" data-theme="${S.theme}">${appbar({ ...d, down: !!broken })}<main class="body">
+    ${hero({ ...d, use: leaf, down: !!broken }, sum)}${banner(ban)}
+    ${routeIsle(st.map(stop).join(''))}
+  </main>${fnav(0)}</div>`
+}
+
+// ───────── 连接页 · 建议 ─────────
+function chip(d) {
+  if (d.single) return ''
+  return `<span class="fchip${d.pin ? ' fixed' : ''}" data-open>${d.pin ? '固定' : '自动'}${ms('expand_more')}</span>`
+}
+function frontStop(d) {
+  const f = F[d.use]
+  if (d.testing) return { k: '', n: f.n, s: '代理前置 · …', trail: chip(d) }
+  if (d.allDown) return { k: 'bad', n: d.pin ? f.n : '前置', s: d.single ? '代理前置 · 不通' : `代理前置 · ${d.keys.length} 条都不通`, trail: chip(d) }
+  if (d.pinDead) return { k: 'bad', n: f.n, s: '代理前置 · 固定的这条不通', trail: chip(d) }
+  if (d.detour) return { k: 'warn', n: f.n, s: `代理前置 · 临时绕开 · ${d.sc[d.use]} ms`, subk: 'warn', trail: chip(d) }
+  return { k: 'ok', n: f.n, s: `代理前置 · ${d.sc[d.use]} ms`, trail: chip(d) }
+}
+function verdictNew(d) {
+  const f = F[d.use]
+  if (d.testing) return { sum: 'tailnet 与代理就绪 · 体检中…' }
+  if (d.allDown) return {
+    sum: d.single ? '前置不通 · 经它的出口都用不了' : '前置都不通 · 经它们的出口都用不了',
+    ban: d.single ? ['error', `前置 ${f.n} 不通`, '到前置这一跳不通，经它的 1 个出口都用不了。', '换出口']
+      : ['error', '前置都不通', `${d.keys.map(k => F[k].n).join('、')} 都连不上，tailnet 是通的。经前置的出口都用不了。`, '看详情'],
+  }
+  if (d.pinDead) {
+    const ok = d.keys.filter(d.alive).sort((a, b) => d.sc[a] - d.sc[b])[0]
+    return {
+      sum: `固定的前置不通 · ${f.n}`,
+      ban: ['error', '固定的前置不通', `${f.n} 不通，固定的不替你换；${F[ok].n} 是通的（${d.sc[ok]} ms）。`, '换前置'],
+    }
+  }
+  let hint = null
+  if (d.detour) hint = ['warn', `固定的 ${F[d.pin].n} 不通，临时走 ${f.n}；它恢复后回到固定的那条。`]
+  else if (d.pinCleared) hint = ['info', `${F[S.pin].n} 不通，mihomo 解除了固定，回到自动回退。`]
+  else if (d.deadOthers.length) hint = ['info', d.fb ? `${F[d.deadOthers[0]].n} 不通，按顺序用了下一条 ${f.n}；它恢复后新连接切回。` : `${F[d.deadOthers[0]].n} 不通，挑了还通的 ${f.n}。`]
+  return { sum: 'tailnet 与代理就绪 · 真实出口正常', hint }
+}
+function homeNew(d, screen) {
+  const v = verdictNew(d)
+  const fs = frontStop(d)
+  const broken = d.down ? '前置不通' : null
+  const st = [LOCAL, tsStop(d), fs, exitStop(d, broken), netStop(d, broken)]
+  const hint = v.hint ? `<div class="hint${v.hint[0] === 'warn' ? ' warn' : ''}">${ms(v.hint[0] === 'warn' ? 'warning' : 'info')}<span>${v.hint[1]}</span></div>` : ''
+  return `<div class="phone${screen ? ' screen' : ''}" data-theme="${S.theme}">${appbar(d)}<main class="body">
+    ${hero(d, v.sum)}${banner(v.ban)}
+    ${routeIsle(st.map(stop).join(''), hint)}
+  </main>${fnav(0)}${screen ? sheet(d) : ''}</div>`
+}
+
+// ───────── 前置弹层 ─────────
+function sheet(d) {
+  const how1 = d.fb ? '按 1 → 2 用第一条通的' : '每轮测速挑最快的'
+  const autoSub = d.pin ? how1 : d.allDown ? `${how1} · 现在都不通` : `${how1} · 现在用 ${F[d.use].n}`
+  const rows = [`<div class="row pick${d.pin ? '' : ' sel'}" data-pin="">${d.pin ? ms('radio_button_unchecked') : msf('radio_button_checked')}<div class="g"><b>${d.autoWord}</b><small>${autoSub}</small></div></div>`]
+  d.keys.forEach((k, i) => {
+    const f = F[k], on = d.pin === k, v = d.testing ? -1 : d.sc[k] || 0
+    const inUse = k === d.use && !d.allDown && !d.pinDead && (!d.pin || d.detour)
+    const sub = [d.fb ? `第 ${i + 1} 条` : null, `经 ts · 到 ${f.host} 直连`, inUse ? '<span class="use">在用</span>' : null].filter(Boolean).join(' · ')
+    rows.push(`<div class="row pick${on ? ' sel' : ''}" data-pin="${k}">${on ? msf('radio_button_checked') : ms('radio_button_unchecked')}<div class="g"><b>${f.n}</b><small>${sub}</small></div>${lat(v)}</div>`)
+  })
+  const how = d.hard ? '选一条就固定：只走它，它不通也不换，连接页会报「固定的前置不通」。'
+    : d.fb ? '选一条就固定：它一不通，mihomo 就解除固定、回到自动回退。'
+      : '选一条就固定：它不通时临时走最快的，恢复后回到它。'
+  return `<div class="scrim"></div><section class="sheet" role="dialog" aria-label="前置"><div class="grab"></div>
+    <div class="ph"><span class="tile t-brown">${ms('swap_horiz')}</span><div><h3>前置</h3><p>${EXIT} 经它出去 · 延迟是经 ts 到前置这一段</p></div></div>
+    <div class="card"><div class="list">${rows.join('')}</div></div>
+    <p class="foot">${how}切换会断开经过前置的现有连接、刷新 DNS。</p></section>`
+}
+
+// ───────── 节点页 ─────────
+function nodesShell(inner) {
+  return `<div class="phone" data-theme="${S.theme}"><header class="appbar"><h1>节点</h1><span class="sp"></span><span class="mini onwall">${ms('speed')}测延迟</span></header><main class="body">${inner}</main>${fnav(1)}</div>`
+}
+function groupIsle(name, sub, rows, foot) {
+  return `<section class="isle"><div class="ph"><span class="tile t-sage">${ms('hub')}</span><div><h3>${name}</h3><p>${sub}</p></div><span class="tag">select</span></div>
+    <div class="card"><div class="list">${rows}</div></div><p class="foot">${foot}</p></section>`
+}
+function nrow(sel, name, sub, v) {
+  return `<div class="row${sel ? ' sel' : ''}">${sel ? msf('radio_button_checked') : ms('radio_button_unchecked')}<div class="g"><b>${name}</b>${sub ? `<small>${sub}</small>` : ''}</div>${lat(v)}</div>`
+}
+function baseRow(tile, tcls, name, sub, end) {
+  return `<div class="row"><span class="tile ${tcls}">${ms(tile)}</span><div class="g"><b>${name}</b><small>${sub}</small></div>${end}</div>`
+}
+function nodesNow(d) {
+  const chain = chainNow(d)
+  const leaf = chain[0][0]
+  const via = ['ts', F[leaf].n, ...chain.slice(1).map(c => c[0])].join(' → ')
+  const exitV = d.testing ? -1 : (d.sc[leaf] || 0) > 0 ? F[leaf].exit : 0
+  let html = groupIsle('PROXY', '手动选择 · 1 个节点', nrow(true, EXIT, `经 ${via} · 当前出站`, exitV), '切换后会断开经过 PROXY 的现有连接，立刻生效。')
+  const selectFront = !d.single && d.hard
+  if (selectFront) {
+    const now = d.pin || 'front-auto'
+    const rows = [nrow(now === 'front-auto', 'front-auto', now === 'front-auto' ? '当前出站' : '', d.testing ? -1 : d.allDown ? 0 : d.sc[d.use])]
+      .concat(ORDER.map(k => nrow(now === k, F[k].n, '经 ts' + (now === k ? ' · 当前出站' : ''), d.testing ? -1 : d.sc[k] || 0)))
+    html += groupIsle('front', '手动选择 · 3 个节点', rows.join(''), '切换后会断开经过 front 的现有连接，立刻生效。')
+  }
+  const tsV = d.testing ? -1 : F[leaf].ts
+  const base = [baseRow('lan', 't-mint', 'ts', `tailnet 第一跳 · 到 ${F[leaf].host} 直连`, `<span class="lat ${tsV < 0 ? 'idle' : 'ok'}">${tsV < 0 ? '…' : tsV + ' ms'}</span>`)]
+  if (!selectFront) base.push(baseRow('swap_horiz', 't-brown', F[leaf].n, '代理前置 · 不在任何 select 组里', lat(d.testing ? -1 : d.sc[leaf] || 0)))
+  if (!d.single) base.push(baseRow('swap_horiz', 't-brown', 'front', '代理前置 · 不在任何 select 组里', ''))
+  html += `<div class="lbl">链路底座<em>不参与切换</em></div><section class="isle tight"><div class="list">${base.join('')}</div></section>`
+  return nodesShell(html)
+}
+function nodesNew(d) {
+  const f = F[d.use]
+  const exitV = d.testing ? -1 : d.down ? 0 : f.exit
+  const viaName = d.allDown && !d.pin ? '前置' : f.n
+  let html = groupIsle('PROXY', '手动选择 · 1 个节点', nrow(true, EXIT, `经 ts → ${viaName} · 当前出站`, exitV), '切换后会断开经过 PROXY 的现有连接，立刻生效。')
+  const tsV = d.testing ? -1 : f.ts
+  const base = [baseRow('lan', 't-mint', 'ts', `tailnet 第一跳 · 到 ${f.host} 直连`, `<span class="lat ${tsV < 0 ? 'idle' : 'ok'}">${tsV < 0 ? '…' : tsV + ' ms'}</span>`)]
+  if (d.single) base.push(baseRow('swap_horiz', 't-brown', f.n, '代理前置 · 不在任何 select 组里', lat(d.testing ? -1 : d.sc.tcuse)))
+  else {
+    const v = d.testing ? -1 : d.allDown || d.pinDead ? 0 : d.sc[d.use]
+    base.push(`<div class="row"><span class="tile t-brown">${ms('swap_horiz')}</span><div class="g"><b>${viaName}</b><small>代理前置 · ${d.keys.length} 条可选</small></div>${lat(v)}${chip(d)}</div>`)
+  }
+  html += `<div class="lbl">链路底座<em>${d.single ? '不参与切换' : '前置点开可换'}</em></div><section class="isle tight"><div class="list">${base.join('')}</div></section>`
+  return nodesShell(html)
+}
+
+// ───────── 说明、磁贴文案 ─────────
+function homeNotes(d) {
+  return [
+    `<li><b>前置一站</b>：名字写正在用的那条，副标题写它自己的延迟；右边「${d.autoWord.slice(0, 2)} ▾」或「固定 ▾」（固定时是橄榄底）。只有一条前置、或前置不是组时没有这颗钮，和今天一样。</li>`,
+    '<li><b>自动换了一条</b>（切「tc-u-se 不通」）：不算毛病，三格、标签照常；链路卡底下一行说明换到了哪条。</li>',
+    '<li><b>固定的那条断了</b>（切「alt 不通」+「固定 alt」）：「不通也不换」时出红色横幅「固定的前置不通」，写另一条通不通，动作「换前置」打开弹层；「临时绕开」时不报红，前置一站变黄，底下一行说明临时走的是哪条。</li>',
+    '<li><b>都不通</b>：横幅「前置都不通」，动作「看详情」（换出口没用：PROXY 里的出口都经前置）。</li>',
+    '<li><b>弹层</b>：第一行是「自动最快 / 自动回退」，下面每条前置一行，右边是本轮测速（经 ts 到前置这一段）。点一行就切、弹层收起。体检详情页的「代理线路」卡照旧写实际走的链，组名折掉。</li>',
+  ].join('')
+}
+function sysRows() {
+  const r = [
+    ['自动换了一条前置', '408 ms（照常）', '已连接 · 真实出口正常', 'tokyo-iij-via-tcuse · 408 ms'],
+    ['固定的前置不通（不通也不换）', '前置不通', '固定的前置不通', 'alt-ss-front 不通 · tc-u-se-ss-front 是通的'],
+    ['固定的前置不通（临时绕开）', '408 ms（照常）', '已连接 · 固定的前置临时绕开', 'tokyo-iij-via-tcuse · 408 ms · 临时走 tc-u-se-ss-front'],
+    ['前置都不通', '前置不通', '前置都不通', '2 条前置都连不上 · tailnet 正常'],
+  ]
+  return r.map(c => `<tr>${c.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')
+}
+
+// 连线与光点（同 keystone-parity.html）
+function drawRoutes() {
+  document.querySelectorAll('[data-route]').forEach(r => {
+    r.querySelectorAll('.rail,.flow').forEach(e => e.remove())
+    const rb = r.getBoundingClientRect()
+    const pts = [...r.querySelectorAll('.dot')].map(d => { const b = d.getBoundingClientRect(); return { x: b.left - rb.left + b.width / 2, y: b.top - rb.top + b.height / 2, k: d.dataset.k } })
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1]
+      const k = b.k === 'bad' || a.k === 'bad' ? 'bad' : b.k === '' ? 'un' : b.k === 'warn' || a.k === 'warn' ? 'warn' : 'ok'
+      const e = document.createElement('i')
+      e.className = `rail ${k}`
+      Object.assign(e.style, { left: (a.x - 1) + 'px', top: (a.y + 8) + 'px', width: '2px', height: (b.y - a.y - 16) + 'px' })
+      r.appendChild(e)
+    }
+    if (pts.every(p => p.k === 'ok' || p.k === 'warn')) {
+      const f = document.createElement('i')
+      f.className = 'flow'
+      const a = pts[0], b = pts[pts.length - 1]
+      f.style.setProperty('--x0', a.x + 'px'); f.style.setProperty('--y0', a.y + 'px')
+      f.style.setProperty('--x1', b.x + 'px'); f.style.setProperty('--y1', b.y + 'px')
+      r.appendChild(f)
+    }
+  })
+}
+
+function render() {
+  document.body.classList.toggle('dark', S.theme === 'dark')
+  const d = derive()
+  document.getElementById('ctl').innerHTML = CTL.map(g => `<span class="grp"><span>${g.l}</span><span class="seg">${g.o.map(([v, l]) => `<button type="button" data-k="${g.k}" data-v="${v}" class="${S[g.k] === v ? 'on' : ''}"${g.k === 'pin' && S.scen === 'single' && v ? ' disabled' : ''}>${l}</button>`).join('')}</span></span>`).join('')
+  document.getElementById('homeNow').innerHTML = homeNow(d)
+  document.getElementById('homeNew').innerHTML = homeNew(d, false)
+  document.getElementById('sheetCol').innerHTML = d.single
+    ? '<div class="none">只有一条前置时没有这颗钮，也没有弹层。前置那一站和今天一样，点它去节点页。</div>'
+    : `<div class="frame">${homeNew(d, true)}</div>`
+  document.getElementById('homeNotes').innerHTML = homeNotes(d)
+  document.getElementById('nodesNow').innerHTML = nodesNow(d)
+  document.getElementById('nodesNew').innerHTML = nodesNew(d)
+  document.getElementById('sysRows').innerHTML = sysRows()
+  drawRoutes()
+}
+function sync() {
+  const q = new URLSearchParams()
+  for (const g of CTL) if (S[g.k] !== g.o[0][0]) q.set(g.k, S[g.k])
+  history.replaceState(null, '', q.toString() ? '?' + q : location.pathname)
+  render()
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-k]')
+  if (b) { S[b.dataset.k] = b.dataset.v; if (b.dataset.k === 'scen' && b.dataset.v === 'single') S.pin = ''; sync(); return }
+  const p = e.target.closest('[data-pin]')
+  if (p) { S.pin = p.dataset.pin; sync(); return }
+  const o = e.target.closest('[data-open], .ban .act')
+  if (o) document.getElementById('sheetCol').scrollIntoView({ behavior: 'smooth', block: 'center' })
+})
+window.addEventListener('resize', drawRoutes)
+document.fonts.ready.then(render)
+render()
+</script>
+</body>
+</html>

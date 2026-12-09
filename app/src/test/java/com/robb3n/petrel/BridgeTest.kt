@@ -108,14 +108,32 @@ class RestartAfterProxyToggleTest {
 
 class GroupsParseTest {
     @Test fun chainThroughAFrontGroupReachesTs() {
-        // Go 侧把 dialer-proxy 指向的组展开成「选中的成员 → 组」：ts 在链里，仅代理模式下认得出这个节点用不了
+        // Go 侧把 dialer-proxy 指向的组换成它选中的成员（组名折掉）：ts 在链里，仅代理模式下认得出这个节点用不了
         val json = """[{"name":"PROXY","now":"EXIT","testURL":"u","proxies":[""" +
-            """{"name":"EXIT","type":"Shadowsocks","chain":["ts","FRONT","EXIT"],"relays":[],"delay":120,"addr":"203.0.113.7:443"},""" +
+            """{"name":"EXIT","type":"Shadowsocks","chain":["ts","f1","EXIT"],"relays":[],"delay":120,"addr":"203.0.113.7:443","front":"front"},""" +
             """{"name":"PLAIN","type":"Shadowsocks","chain":["FRONT2","PLAIN"],"relays":[],"delay":-1,"addr":"203.0.113.8:443"}]}]"""
         val (exit, plain) = GroupsRepository.parse(json).single().proxies
-        assertEquals(listOf("ts", "FRONT", "EXIT"), exit.chain)
+        assertEquals(listOf("ts", "f1", "EXIT"), exit.chain)
         assertTrue(exit.viaTailnet)
         assertFalse(plain.viaTailnet)
         assertEquals("EXIT|203.0.113.7:443", exit.ipKey)
+        assertEquals("front", exit.front)
+        assertEquals("", plain.front)
+    }
+
+    @Test fun frontsParse() {
+        val json = """[{"name":"front","type":"Selector","auto":"front-auto","autoType":"Fallback","selectable":true,""" +
+            """"now":"f2","use":"f2","testURL":"u","proxies":[""" +
+            """{"name":"f1","type":"Shadowsocks","chain":["ts","f1"],"relays":[],"delay":121,"addr":"203.0.113.9:443","front":""},""" +
+            """{"name":"f2","type":"Shadowsocks","chain":["ts","f2"],"relays":[],"delay":0,"addr":"203.0.113.10:443","front":""}]},""" +
+            """{"name":"bare","type":"URLTest","auto":"bare","autoType":"URLTest","selectable":false,"now":"","use":"f1","testURL":"u","proxies":[]}]"""
+        val (front, bare) = GroupsRepository.parseFronts(json)
+        assertEquals("f2", front.pinned)
+        assertTrue(front.fallback)
+        assertEquals(listOf("f1", "f2"), front.proxies.map { it.name })
+        assertEquals(listOf("ts", "f2"), front.proxies[1].chain)
+        assertEquals(null, bare.pinned)
+        assertFalse(bare.fallback)
+        assertTrue(GroupsRepository.parseFronts("[]").isEmpty())
     }
 }

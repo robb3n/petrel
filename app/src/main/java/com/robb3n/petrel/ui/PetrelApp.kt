@@ -10,7 +10,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import com.robb3n.petrel.restartAfterProxyToggle
 import com.robb3n.petrel.ui.model.PetrelActions
 import com.robb3n.petrel.ui.model.Tab
 import com.robb3n.petrel.ui.model.buildConfig
+import com.robb3n.petrel.ui.model.buildFrontSheet
 import com.robb3n.petrel.ui.model.buildHealthPage
 import com.robb3n.petrel.ui.model.buildHome
 import com.robb3n.petrel.ui.model.healthApplies
@@ -96,6 +99,7 @@ fun PetrelApp(
     val geo by ConfigRepository.geo.collectAsStateWithLifecycle()
     val geoBusy by ConfigRepository.geoBusy.collectAsStateWithLifecycle()
     val groups by GroupsRepository.groups.collectAsStateWithLifecycle()
+    val fronts by GroupsRepository.fronts.collectAsStateWithLifecycle()
     val testing by GroupsRepository.testing.collectAsStateWithLifecycle()
     val tailnet by TailnetRepository.status.collectAsStateWithLifecycle()
     val tone by UiPrefs.tone.collectAsStateWithLifecycle()
@@ -202,6 +206,9 @@ fun PetrelApp(
     // 非连接页的 tab 上按返回 = 回连接页；连接页再按返回才退出（同 Mu3ic）
     BackHandler(enabled = onTabs && pager.current != Tab.Home) { pager.select(Tab.Home) }
 
+    // 前置弹层（docs/spec/front-picker.md）开着时是前置组名
+    var frontSheet by rememberSaveable { mutableStateOf<String?>(null) }
+
     // 本机在 tailnet 里的节点名：首次注册前就要显示（待批准那一行），文件很小，组合期读一次
     val hostname = remember { TailnetHostname.get(ctx) }
     val actions = remember(nav, pager) {
@@ -210,9 +217,9 @@ fun PetrelApp(
             importConfig = onImportConfig,
             replaceGeoIp = onReplaceGeoIp,
             select = { group, node ->
-                GroupsRepository.select(group, node) { msg ->
+                GroupsRepository.select(group, node, onError = { msg ->
                     Handler(Looper.getMainLooper()).post { Toast.makeText(ctx, "切换失败：$msg", Toast.LENGTH_SHORT).show() }
-                }
+                })
             },
             testDelay = GroupsRepository::testDelay,
             openHealth = { push(Routes.HEALTH) },
@@ -252,6 +259,16 @@ fun PetrelApp(
             openSettings = { push(Routes.SETTINGS) },
             back = { nav.popBackStack() },
             openTab = ::goTab,
+            openFront = { group -> frontSheet = group },
+            closeFront = { frontSheet = null },
+            // 切前置后链上 tailnet 第一跳的对端换了：马上体检一轮，连接页的读数跟着换
+            selectFront = { group, node ->
+                GroupsRepository.select(
+                    group, node,
+                    onError = { msg -> Handler(Looper.getMainLooper()).post { Toast.makeText(ctx, "切换失败：$msg", Toast.LENGTH_SHORT).show() } },
+                    onDone = { HealthRepository.check(force = true) },
+                )
+            },
         )
     }
 
@@ -261,17 +278,17 @@ fun PetrelApp(
                 pager.Pages(Modifier.fillMaxSize()) { tab ->
                     when (tab) {
                         Tab.Home -> skin.Home(
-                            remember(s, config, import, groups, tailnet, testing, mode, exitIp, exitIpPlace, hideRecents, health, traffic, net, now) {
+                            remember(s, config, import, groups, fronts, tailnet, testing, mode, exitIp, exitIpPlace, hideRecents, health, traffic, net, now) {
                                 buildHome(
                                     s, config, import, groups, tailnet, hostname, testing,
                                     prefMode = mode, exitIp = exitIp, place = exitIpPlace, hideRecents = hideRecents,
-                                    health = health, traffic = traffic, net = net, now = now,
+                                    health = health, traffic = traffic, net = net, now = now, fronts = fronts,
                                 )
                             },
                             actions,
                         )
                         Tab.Nodes -> skin.Nodes(
-                            remember(s, groups, testing, ipCache, filling, health) { buildNodes(s, groups, testing, ipCache, filling, health) },
+                            remember(s, groups, fronts, testing, ipCache, filling, health) { buildNodes(s, groups, testing, ipCache, filling, health, fronts) },
                             actions,
                         )
                         Tab.Tailnet -> skin.Tailnet(remember(s, tailnet) { buildTailnet(s, tailnet, hostname) }, actions)
@@ -292,6 +309,12 @@ fun PetrelApp(
                     actions,
                 )
             }
+        }
+        // 前置弹层：ModalBottomSheet 是单独的窗口，盖在底栏与各页之上。前置组没了（断开、换了配置）就收起
+        frontSheet?.let { group ->
+            val tailnetOn = (s.mode ?: mode).tailnetOn
+            val sheet = remember(group, groups, fronts, health, tailnetOn) { buildFrontSheet(group, groups, fronts, health, tailnetOn) }
+            if (sheet != null) skin.FrontSheet(sheet, actions) else LaunchedEffect(group) { frontSheet = null }
         }
     }
 }

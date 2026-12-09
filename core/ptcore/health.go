@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	"github.com/metacubex/mihomo/component/ca"
 	"github.com/metacubex/mihomo/component/proxydialer"
 	"github.com/metacubex/mihomo/component/resolver"
@@ -225,7 +224,40 @@ func frontHops(chain []string, isGroup func(string) bool) (fronts []string, tsNe
 	return fronts, tsNext
 }
 
+// withMissing 在 fronts 后面接上 more 里还没有的名字（保持各自的顺序）：前置组的其余候选也测，弹层的读数靠它们。
+func withMissing(fronts, more []string) []string {
+	seen := make(map[string]bool, len(fronts))
+	for _, n := range fronts {
+		seen[n] = true
+	}
+	for _, n := range more {
+		if n != "" && !seen[n] {
+			seen[n] = true
+			fronts = append(fronts, n)
+		}
+	}
+	return fronts
+}
+
 // ---- 以下是 mihomo / tsnet 适配层 ----
+
+// exitFrontCandidates 返回出口链路经过的前置组的全部候选名；出口不经前置组时为 nil。
+func exitFrontCandidates(all map[string]C.Proxy, chain []string) []string {
+	if len(chain) == 0 {
+		return nil
+	}
+	l := newProxyLookups(all, nil)
+	front := frontGroupOf(chain[len(chain)-1], l.dialerOf, l.isGroup, l.fronts)
+	if front == "" {
+		return nil
+	}
+	cands, _, _ := frontCandidates(all[front])
+	names := make([]string, 0, len(cands))
+	for _, c := range cands {
+		names = append(names, c.Name())
+	}
+	return names
+}
 
 // CheckHealth 跑一轮链路体检，阻塞到测完（每项上限 5 秒，各项并发），然后 healthRev+1 并 publish。
 // force 为 false 时跳过 25 秒内测过的（界面 30 秒一轮、回到前台都这样调）；切网、复查、刷新传 true。
@@ -318,15 +350,9 @@ func Traffic() string {
 func runHealth(force bool, mode string) healthJSON {
 	all := tunnel.Proxies()
 	chain := exitLeafChain(all)
-	isGroup := func(n string) bool {
-		p, ok := all[n]
-		if !ok {
-			return false
-		}
-		_, g := p.Adapter().(outboundgroup.ProxyGroup)
-		return g
-	}
-	fronts, tsNext := frontHops(chain, isGroup)
+	fronts, tsNext := frontHops(chain, isGroupLookup(all))
+	// 出口经前置组时，组里每条候选都测（docs/spec/front-picker.md）：结论只看链上那条，弹层与「固定的前置不通」要其余的读数
+	fronts = withMissing(fronts, exitFrontCandidates(all, chain))
 
 	var (
 		wg                      sync.WaitGroup

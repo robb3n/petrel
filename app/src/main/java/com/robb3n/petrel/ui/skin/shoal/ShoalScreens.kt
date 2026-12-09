@@ -594,13 +594,17 @@ internal fun ShoalNodes(ui: NodesUi, a: PetrelActions) {
         if (ui.baseNodes.isNotEmpty()) {
             // isle 的 margin-bottom 12 与 `.lbl` 的 margin-top 16 折叠成 16
             Gap(if (ui.groups.isEmpty()) 0.dp else 16.dp)
-            Lbl("链路底座", em = "不参与切换")
+            Lbl("链路底座", em = ui.baseNote)
             Isle(padding = 6.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     ui.baseNodes.forEach { n ->
+                        val chip = n.chip
                         ListRow(
                             n.name,
                             sub = n.caption,
+                            // 前置组正在用的那条：点开前置弹层
+                            onClick = chip?.let { { a.openFront(it.group) } },
+                            onClickLabel = chip?.let { "换前置" },
                             leading = {
                                 Tile(
                                     if (n.isTs) Ms.lan else Ms.swapHoriz,
@@ -611,7 +615,13 @@ internal fun ShoalNodes(ui: NodesUi, a: PetrelActions) {
                                     },
                                 )
                             },
-                            trailing = n.badge?.let { v -> { LatBadge(v.text, v.band, stale = v.stale) } } ?: n.status?.let { st ->
+                            trailing = n.badge?.let { v ->
+                                {
+                                    LatBadge(v.text, v.band, stale = v.stale)
+                                    // 和徽章之间是行里的间距 10（`.row` 的 gap）
+                                    chip?.let { FrontChipView(it) }
+                                }
+                            } ?: chip?.let { ch -> { FrontChipView(ch) } } ?: n.status?.let { st ->
                                 {
                                     Tag(
                                         st.text,

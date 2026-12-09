@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +42,21 @@ fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 @Composable
 fun CssText(
     text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+    overflow: TextOverflow = TextOverflow.Ellipsis,
+    softWrap: Boolean = true,
+) {
+    val box = with(LocalDensity.current) { style.lineHeight.toDp() }
+    Text(text, style = style, color = color, maxLines = maxLines, overflow = overflow, softWrap = softWrap, modifier = modifier.cssLineBox(box))
+}
+
+/** [CssText] 的富文本版：同一行里有一段换了颜色（前置弹层的「在用」）。 */
+@Composable
+fun CssText(
+    text: AnnotatedString,
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,

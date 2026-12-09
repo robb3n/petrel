@@ -418,6 +418,8 @@ data class BaseNode(
     val status: NodeStatus?,
     val disabled: Boolean = false,
     val badge: DelayView? = null,
+    /** 前置组正在用的那条：右边加「自动 ▾ / 固定 ▾」，点这一行打开前置弹层（docs/spec/front-picker.md）。 */
+    val chip: FrontChip? = null,
 )
 
 data class NodesUi(
@@ -426,6 +428,9 @@ data class NodesUi(
     val groups: List<NodeGroup>,
     val baseNodes: List<BaseNode>,
 ) {
+    /** 「链路底座」小标题后面的说明：有能换的前置时「前置点开可换」。 */
+    val baseNote: String get() = if (baseNodes.any { it.chip != null }) "前置点开可换" else "不参与切换"
+
     /** 测速按钮：「测速中」/「测延迟」。 */
     val testLabel: String get() = if (testing) "测速中" else "测延迟"
 }
@@ -565,4 +570,9 @@ class PetrelActions(
     val openSettings: () -> Unit,
     val back: () -> Unit,
     val openTab: (Tab) -> Unit,
+    /** 打开前置弹层（参数是前置组名）；[closeFront] 收起。 */
+    val openFront: (group: String) -> Unit = {},
+    val closeFront: () -> Unit = {},
+    /** 前置弹层里点一行：切前置组的选中项（「自动」那一项或某条前置），然后弹层收起。 */
+    val selectFront: (group: String, node: String) -> Unit = { _, _ -> },
 )

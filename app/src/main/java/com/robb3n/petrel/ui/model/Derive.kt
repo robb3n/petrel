@@ -6,6 +6,7 @@ import com.robb3n.petrel.CoreState
 import com.robb3n.petrel.CurrentExitIp
 import com.robb3n.petrel.ExitIpInfo
 import com.robb3n.petrel.ExitIpPlace
+import com.robb3n.petrel.FrontGroupUi
 import com.robb3n.petrel.GeoIpStatus
 import com.robb3n.petrel.HealthData
 import com.robb3n.petrel.ImportUi
@@ -284,6 +285,7 @@ fun buildHome(
     traffic: Traffic? = null,
     net: NetKind? = null,
     now: Long = 0,
+    fronts: List<FrontGroupUi> = emptyList(),
 ): HomeUi {
     val mode = s.mode ?: prefMode
     val first = groups.firstOrNull()
@@ -299,7 +301,8 @@ fun buildHome(
     val exitView = if (exitBlocked) UNAVAILABLE_DELAY else exitDelay.view(testing)
     // 链路体检（docs/spec/health-check.md）：开了代理才有；结论只在「已连接」时接管标签、副文字与横幅
     val applies = healthApplies(s) && (status == ConnStatus.Connected || status == ConnStatus.ExitNeedsTailnet)
-    val verdict = if (applies) healthVerdict(health, groups, exitDelay.ms) else HealthVerdict.UNKNOWN
+    val verdict = if (applies) healthVerdict(health, groups, exitDelay.ms, fronts) else HealthVerdict.UNKNOWN
+    val front = exitFront(groups, fronts)
     val judged = applies && status == ConnStatus.Connected
     val (tagText, tagTone) = if (judged) verdict.level.tag() else status.tagLabel to status.tone
     val proxyStats = mode.proxyOn && status != ConnStatus.NoConfig
@@ -317,10 +320,10 @@ fun buildHome(
         cells = if (proxyStats) checkCells(health, if (!applies) -1 else if (exitBlocked) 0 else exitDelay.ms, applies) else emptyList(),
         healthCaption = if (applies) healthCaption(health, now) else null,
         banner = if (judged) healthBanner(verdict) else null,
-        hint = if (applies && chain.isNotEmpty()) relayHint(health) else null,
+        hint = if (applies && chain.isNotEmpty()) relayHint(health) ?: frontHint(front, health, mode.tailnetOn) else null,
         route = if (chain.isEmpty()) emptyList() else routeStops(
             chain, if (applies) health else HealthData.EMPTY, verdict, exitDelay, first?.name.orEmpty(),
-            hostname.removeSuffix("-petrel"), net, applies,
+            hostname.removeSuffix("-petrel"), net, applies, front,
         ),
         traffic = if (chain.isEmpty()) null else trafficUi(traffic),
         disconnectHint = disconnectHint(mode),
@@ -361,9 +364,12 @@ fun buildNodes(
     ipCache: Map<String, ExitIpInfo> = emptyMap(),
     filling: Boolean = false,
     health: HealthData = HealthData.EMPTY,
+    fronts: List<FrontGroupUi> = emptyList(),
 ): NodesUi {
     val tailnetOn = s.mode != ConnMode.Proxy
     val hop = health.tailnet?.takeIf { tailnetOn }
+    // 链路底座里前置组正在用的那条：挂切换钮（只有一条候选的组没有）
+    val frontOf = fronts.filter { frontChip(it) != null }.associateBy { it.use }
     return NodesUi(
         running = s.running,
         testing = testing,
@@ -393,6 +399,7 @@ fun buildNodes(
             val isTs = name == TS_NODE
             val relays = groups.flatMap { g -> g.proxies.flatMap { it.relays } }.toSet()
             val front = health.fronts.firstOrNull { it.name == name }
+            val fg = if (isTs) null else frontOf[name]
             BaseNode(
                 name = name,
                 isTs = isTs,
@@ -401,8 +408,10 @@ fun buildNodes(
                     isTs && hop != null -> "tailnet 第一跳 · 到 ${hop.peer}" + (hopPathText(hop)?.let { " $it" } ?: "")
                     isTs -> TS_CAPTION_DETAILED
                     name in relays -> RELAY_CAPTION
+                    fg != null -> "代理前置 · ${fg.proxies.size} 条可选"
                     else -> "代理前置 · 不在任何 select 组里"
                 },
+                chip = frontChip(fg),
                 status = if (isTs) tsStatus(s.tailnet, tailnetOn) else null,
                 disabled = isTs && !tailnetOn,
                 // 底座的读数来自链路体检（「测延迟」不测它们）：体检复查中变淡

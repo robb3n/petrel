@@ -150,6 +150,29 @@ func TestFrontHops(t *testing.T) {
 	}
 }
 
+func TestWithMissing(t *testing.T) {
+	got := withMissing([]string{"f1"}, []string{"f1", "f2", "", "f3", "f2"})
+	if want := []string{"f1", "f2", "f3"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("withMissing = %v, want %v", got, want)
+	}
+	if got := withMissing(nil, nil); len(got) != 0 {
+		t.Errorf("empty: %v", got)
+	}
+}
+
+func TestExitFrontCandidates(t *testing.T) {
+	all := frontTestProxies(t)
+	if got, want := exitFrontCandidates(all, []string{tsProxyName, "f1", "EXIT"}), []string{"f1", "f2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("candidates = %v, want %v", got, want)
+	}
+	if got := exitFrontCandidates(all, []string{tsProxyName, "f1"}); got != nil {
+		t.Errorf("leaf without a front group: %v", got)
+	}
+	if got := exitFrontCandidates(all, nil); got != nil {
+		t.Errorf("no chain: %v", got)
+	}
+}
+
 func TestHostOf(t *testing.T) {
 	if got := hostOf(domesticURL); got != "www.baidu.com" {
 		t.Errorf("domestic: %q", got)

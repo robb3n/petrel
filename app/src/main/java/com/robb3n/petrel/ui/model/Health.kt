@@ -3,6 +3,7 @@ package com.robb3n.petrel.ui.model
 import com.robb3n.petrel.CheckErr
 import com.robb3n.petrel.ConnMode
 import com.robb3n.petrel.CoreState
+import com.robb3n.petrel.FrontGroupUi
 import com.robb3n.petrel.HealthCheck
 import com.robb3n.petrel.HealthData
 import com.robb3n.petrel.HealthSample
@@ -40,6 +41,15 @@ sealed interface HealthFault {
     /** 出口链路上的前置 [name] 测不通；经它的出口有 [affected] 个，[bypass] 是不经它、测得通里最快的那个。 */
     data class Front(val name: String, val affected: Int, val bypass: String?) : HealthFault
 
+    /**
+     * 前置组（[group]）里固定的那条 [name] 测不通：固定的不替人换（docs/spec/front-picker.md）。
+     * [alt] 是组里测得通、最快的另一条（名字、毫秒），没有时为 null。
+     */
+    data class FrontPinned(val group: String, val name: String, val alt: Pair<String, Int>?) : HealthFault
+
+    /** 前置组里的 [names] 全都不通。[tailnetOk]：tailnet 第一跳测得通（问题不在 tailnet）。 */
+    data class FrontsAllDown(val names: List<String>, val tailnetOk: Boolean) : HealthFault
+
     /** 当前出口 [name] 测不通；另外 [okOthers] 个测得通，最快的是 [fastest]（名字、毫秒）。 */
     data class Exit(val name: String, val okOthers: Int, val fastest: Pair<String, Int>?) : HealthFault
 
@@ -66,9 +76,18 @@ private val HealthCheck.bad get() = !ok
 
 private fun TailnetHop.relayed() = path == PeerPath.Relay || path == PeerPath.PeerRelay
 
-/** 体检结论。[exitMs] 是界面上的出口延迟（主组选中项，-1 没测过，0 不通）。没测完过一轮时 [HealthLevel.Unknown]。 */
-fun healthVerdict(h: HealthData, groups: List<ProxyGroupUi>, exitMs: Int = currentExit(groups)?.delay ?: -1): HealthVerdict {
-    val exitName = exitLeaf(groups)?.name
+/**
+ * 体检结论。[exitMs] 是界面上的出口延迟（主组选中项，-1 没测过，0 不通）。没测完过一轮时 [HealthLevel.Unknown]。
+ * [fronts] 是前置组（Go 侧 `Fronts()`）：出口经前置组时，体检把组里每条候选都测了，结论只看链上正在用的那条。
+ */
+fun healthVerdict(
+    h: HealthData,
+    groups: List<ProxyGroupUi>,
+    exitMs: Int = currentExit(groups)?.delay ?: -1,
+    fronts: List<FrontGroupUi> = emptyList(),
+): HealthVerdict {
+    val leaf = exitLeaf(groups)
+    val exitName = leaf?.name
     if (h.at == 0L) return HealthVerdict.UNKNOWN.copy(exitName = exitName, exitMs = exitMs)
     val first = groups.firstOrNull()
     val dom = h.domestic
@@ -76,16 +95,14 @@ fun healthVerdict(h: HealthData, groups: List<ProxyGroupUi>, exitMs: Int = curre
     val base = h.baseline
     val hop = h.tailnet
     val proxyBad = h.proxy?.bad == true || exitMs == 0
+    // 链上的前置：出口链路去掉 ts、中转与出口自己
+    val onChain = leaf?.chain?.dropLast(1)?.filter { it != TS_NODE && it !in leaf.relays }.orEmpty()
+    val badFront = h.fronts.firstOrNull { !it.ok && it.name in onChain }
     val fault: HealthFault? = when {
         dom?.bad == true && base?.bad == true && ovs?.bad == true -> HealthFault.Network
         // 只有超时才算 tailnet 这一跳断了；连上又被拒（RST）说明 tailnet 是通的，是前置自己没在服务
         hop != null && hop.check.bad && hop.check.err == CheckErr.Timeout -> HealthFault.TailnetHop(hop.peer)
-        h.fronts.any { !it.ok } -> {
-            val name = h.fronts.first { !it.ok }.name
-            val members = first?.proxies.orEmpty()
-            val bypass = members.filter { name !in it.chain && it.delay > 0 }.minByOrNull { it.delay }?.name
-            HealthFault.Front(name, members.count { name in it.chain }, bypass)
-        }
+        badFront != null -> frontFault(badFront.name, h, first, exitFront(groups, fronts))
         proxyBad -> {
             val others = first?.proxies.orEmpty().filter { it.name != first?.now && it.delay > 0 }
             HealthFault.Exit(exitName ?: first?.now.orEmpty(), others.size, others.minByOrNull { it.delay }?.let { it.name to it.delay })
@@ -103,6 +120,22 @@ fun healthVerdict(h: HealthData, groups: List<ProxyGroupUi>, exitMs: Int = curre
         else -> HealthLevel.Ok
     }
     return HealthVerdict(level, fault, relay, exitName, exitMs)
+}
+
+/** 链上的前置 [name] 不通：在前置组里且组里不止一条时，分「都不通」「固定的不通」；自动挑的那条刚断（还没换）照旧是「前置不通」。 */
+private fun frontFault(name: String, h: HealthData, first: ProxyGroupUi?, fg: FrontGroupUi?): HealthFault {
+    val group = fg?.takeIf { it.proxies.size >= 2 && it.use == name }
+    if (group != null) {
+        val results = group.proxies.map { p -> h.fronts.firstOrNull { it.name == p.name } }
+        if (results.all { it != null && !it.ok }) return HealthFault.FrontsAllDown(group.proxies.map { it.name }, h.tailnet?.check?.ok == true)
+        if (group.pinned != null) {
+            val alt = results.filterNotNull().filter { it.ok && it.name != name }.minByOrNull { it.ms }
+            return HealthFault.FrontPinned(group.name, name, alt?.let { it.name to it.ms })
+        }
+    }
+    val members = first?.proxies.orEmpty()
+    val bypass = members.filter { name !in it.chain && it.delay > 0 }.minByOrNull { it.delay }?.name
+    return HealthFault.Front(name, members.count { name in it.chain }, bypass)
 }
 
 // ---------------- 状态卡 ----------------
@@ -170,6 +203,8 @@ fun healthSummary(v: HealthVerdict, mode: ConnMode, checking: Boolean): String {
             HealthFault.Network -> "网络不通 · 直连基线也不通"
             is HealthFault.TailnetHop -> "tailnet 第一跳不通 · 到 ${f.peer} 连不上"
             is HealthFault.Front -> "前置不通 · 经它的出口都用不了"
+            is HealthFault.FrontPinned -> "固定的前置不通 · ${f.name}"
+            is HealthFault.FrontsAllDown -> "前置都不通 · 经它们的出口都用不了"
             is HealthFault.Exit -> if (f.okOthers > 0) "当前出口不通 · 另有 ${f.okOthers} 个出口是通的" else "当前出口不通 · 其它出口也测不通"
             is HealthFault.Overseas -> "海外访问未通过 · 线路探测正常"
             is HealthFault.Domestic -> "国内访问未通过 · 百度没返回 200"
@@ -181,10 +216,10 @@ fun healthSummary(v: HealthVerdict, mode: ConnMode, checking: Boolean): String {
 
 enum class BannerIcon { LinkOff, Error, WifiOff }
 
-/** 横幅的动作：进体检详情、进节点页换出口、进 tailnet 页。 */
-enum class BannerTarget { Details, Nodes, Tailnet }
+/** 横幅的动作：进体检详情、进节点页换出口、进 tailnet 页、打开前置弹层（[Banner.front] 是前置组名）。 */
+enum class BannerTarget { Details, Nodes, Tailnet, Front }
 
-data class Banner(val icon: BannerIcon, val title: String, val desc: String, val action: String, val target: BannerTarget)
+data class Banner(val icon: BannerIcon, val title: String, val desc: String, val action: String, val target: BannerTarget, val front: String? = null)
 
 /** 只有红灯（[HealthLevel.Bad]）才有横幅。 */
 fun healthBanner(v: HealthVerdict): Banner? {
@@ -205,6 +240,16 @@ fun healthBanner(v: HealthVerdict): Banner? {
                 append("。")
             },
             "换出口", BannerTarget.Nodes,
+        )
+        is HealthFault.FrontPinned -> Banner(
+            BannerIcon.Error, "固定的前置不通",
+            "${f.name} 不通，固定的不替你换" + (f.alt?.let { "；${it.first} 是通的（${it.second} ms）" } ?: "") + "。",
+            "换前置", BannerTarget.Front, front = f.group,
+        )
+        is HealthFault.FrontsAllDown -> Banner(
+            BannerIcon.Error, "前置都不通",
+            "${f.names.joinToString("、")} 都连不上" + (if (f.tailnetOk) "，tailnet 是通的" else "") + "。经前置的出口都用不了。",
+            "看详情", BannerTarget.Details,
         )
         is HealthFault.Exit -> Banner(
             BannerIcon.Error, "当前出口不通",
@@ -239,8 +284,18 @@ fun relayHint(h: HealthData): String? {
 
 enum class StopKind { Local, Tailnet, Front, Relay, Exit, Internet }
 
-/** 链路上一站：左边一颗状态点（[tone]），副文字 [sub] 在出问题时跟着着色（[subTone]）。 */
-data class RouteStop(val name: String, val sub: String, val kind: StopKind, val tone: CheckTone, val subTone: CheckTone = CheckTone.Idle)
+/**
+ * 链路上一站：左边一颗状态点（[tone]），副文字 [sub] 在出问题时跟着着色（[subTone]）。
+ * [chip] 是前置那一站右边的「自动 ▾ / 固定 ▾」（出口经前置组、组里不止一条时才有），点这一站打开前置弹层。
+ */
+data class RouteStop(
+    val name: String,
+    val sub: String,
+    val kind: StopKind,
+    val tone: CheckTone,
+    val subTone: CheckTone = CheckTone.Idle,
+    val chip: FrontChip? = null,
+)
 
 /** tailnet 第一跳的读数按 tailnet 设备的 100 / 200 分档（代理的 1000 / 2000 见 [Delay.band]）。 */
 fun tsBand(ms: Int): Band = when {
@@ -269,7 +324,8 @@ private fun bandTone(b: Band): CheckTone = when (b) {
 
 /**
  * 连接页「当前链路」：本机 → [chain] 的各跳 → 外网，每站按体检标色。前面某一跳不通时，后面的前置与出口写「测不到」（灰点）。
- * [machine] 是本机名（节点名去掉 `-petrel`），[net] 是底层网络。
+ * [machine] 是本机名（节点名去掉 `-petrel`），[net] 是底层网络。[front] 是出口经过的前置组（[exitFront]）：
+ * 它正在用的那一站挂上「自动 ▾ / 固定 ▾」，「都不通」「固定的不通」按体检结论写。
  */
 fun routeStops(
     chain: List<Hop>,
@@ -280,6 +336,7 @@ fun routeStops(
     machine: String,
     net: NetKind?,
     applies: Boolean,
+    front: FrontGroupUi? = null,
 ): List<RouteStop> {
     val waiting = applies && h.at == 0L
     val stops = mutableListOf<RouteStop>()
@@ -294,12 +351,21 @@ fun routeStops(
             HopRole.Tailnet -> tailnetStop(hop, h.tailnet, waiting).also { if (it.tone == CheckTone.Bad) broken = "tailnet 不通" }
             HopRole.Front -> {
                 val r = h.fronts.firstOrNull { it.name == hop.name }
+                val chip = if (front != null && hop.name == front.use) frontChip(front) else null
+                val f = verdict.fault
                 when {
                     broken != null -> RouteStop(hop.name, "代理前置 · $broken，测不到", StopKind.Front, CheckTone.Idle)
+                    // 自动挑的都不通时 mihomo 留着哪条都不算「在用」，这一站只写「前置」
+                    chip != null && f is HealthFault.FrontsAllDown -> RouteStop(
+                        if (front?.pinned != null) hop.name else "前置", "代理前置 · ${f.names.size} 条都不通",
+                        StopKind.Front, CheckTone.Bad, CheckTone.Bad,
+                    ).also { broken = "前置不通" }
+                    chip != null && f is HealthFault.FrontPinned ->
+                        RouteStop(hop.name, "代理前置 · 固定的这条不通", StopKind.Front, CheckTone.Bad, CheckTone.Bad).also { broken = "前置不通" }
                     r == null -> RouteStop(hop.name, if (waiting) "代理前置 · …" else "代理前置", StopKind.Front, if (waiting) CheckTone.Wait else CheckTone.Idle)
                     r.ok -> RouteStop(hop.name, "代理前置 · ${r.ms} ms", StopKind.Front, bandTone(Delay(r.ms).band))
                     else -> RouteStop(hop.name, "代理前置 · 不通", StopKind.Front, CheckTone.Bad, CheckTone.Bad).also { broken = "前置不通" }
-                }
+                }.copy(chip = chip)
             }
             // 中转（petrel-via）不是 mihomo 节点、测不了：先占位，下面按它后面那一站的颜色补
             HopRole.Relay -> RouteStop(hop.name, "中转", StopKind.Relay, CheckTone.Idle)
@@ -574,7 +640,7 @@ fun tileSubtitle(s: CoreState, v: HealthVerdict): String = when {
     v.level == HealthLevel.Bad -> when (v.fault!!) {
         HealthFault.Network -> "网络不通"
         is HealthFault.TailnetHop -> "tailnet 不通"
-        is HealthFault.Front -> "前置不通"
+        is HealthFault.Front, is HealthFault.FrontPinned, is HealthFault.FrontsAllDown -> "前置不通"
         is HealthFault.Exit -> "出口不通"
         is HealthFault.Overseas -> "海外不通"
         is HealthFault.Domestic -> "国内不通"
@@ -600,6 +666,8 @@ fun healthNotif(s: CoreState, v: HealthVerdict, fallbackTitle: String, fallbackB
             HealthFault.Network -> NotifText("网络不通", "国内、海外、直连基线都不通")
             is HealthFault.TailnetHop -> NotifText("tailnet 第一跳不通", "到 ${f.peer} 连不上 · 经 tailnet 的出口都用不了")
             is HealthFault.Front -> NotifText("前置不通", "${f.name} 不通 · 经它的出口都用不了")
+            is HealthFault.FrontPinned -> NotifText("固定的前置不通", "${f.name} 不通 · " + (f.alt?.let { "${it.first} 是通的" } ?: "固定的不替你换"))
+            is HealthFault.FrontsAllDown -> NotifText("前置都不通", "${f.names.size} 条前置都连不上" + if (f.tailnetOk) " · tailnet 正常" else "")
             is HealthFault.Exit -> NotifText("当前出口不通", if (f.okOthers > 0) "${f.name} 测不通 · 另有 ${f.okOthers} 个是通的" else "${f.name} 测不通 · 其它出口也测不通")
             is HealthFault.Overseas -> NotifText("海外访问未通过", "线路探测正常 · 多半是 DNS 或分流")
             is HealthFault.Domestic -> NotifText("国内访问未通过", if (f.baselineOk) "代理正常 · 多半是分流或国内 DNS" else "代理正常 · 直连基线也不通")

@@ -35,6 +35,7 @@ object Ms {
     val downloadFill: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ms_download_fill)
     val error: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ms_error)
     val errorFill: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ms_error_fill)
+    val expandMore: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ms_expand_more)
     val gavel: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ms_gavel)
     val gavelFill: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ms_gavel_fill)
     val hub: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ms_hub)

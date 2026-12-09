@@ -53,7 +53,7 @@ class PetrelVpnService : VpnService() {
         scope.launch {
             // 只为进行中的状态发通知：stopped 状态没有对应的文案，晚到的一次 update 还会把刚撤掉的通知又发出来
             // 标题、正文跟着链路体检走：体检结果、出口延迟（groups）变了也要刷新
-            combine(CoreBridge.state, HealthRepository.data, GroupsRepository.groups) { s, _, _ -> s }
+            combine(CoreBridge.state, HealthRepository.data, GroupsRepository.groups, GroupsRepository.fronts) { s, _, _, _ -> s }
                 .collect { s -> if (s.active) Notifications.update(this@PetrelVpnService, s) }
         }
     }

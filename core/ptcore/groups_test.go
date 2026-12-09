@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	C "github.com/metacubex/mihomo/constant"
 )
 
@@ -85,21 +86,28 @@ func TestChainOf(t *testing.T) {
 			"EXIT",
 			dialers(map[string]string{"EXIT": "FRONT"}, "FRONT", "ts", "relay"),
 			map[string]string{"FRONT": "ts"},
-			[]string{"ts", "FRONT", "EXIT"},
+			[]string{"ts", "EXIT"},
 		},
 		{
 			"前置组选中的节点自己还有前置",
 			"EXIT",
 			dialers(map[string]string{"EXIT": "FRONT", "relay": "ts"}, "FRONT", "ts"),
 			map[string]string{"FRONT": "relay"},
-			[]string{"ts", "relay", "FRONT", "EXIT"},
+			[]string{"ts", "relay", "EXIT"},
 		},
 		{
 			"前置组里选中的还是组",
 			"EXIT",
 			dialers(map[string]string{"EXIT": "FRONT"}, "FRONT", "INNER", "ts"),
 			map[string]string{"FRONT": "INNER", "INNER": "ts"},
-			[]string{"ts", "INNER", "FRONT", "EXIT"},
+			[]string{"ts", "EXIT"},
+		},
+		{
+			"前置组里选中的叶子还有前置（select 包自动组，同 mba 的写法）",
+			"EXIT",
+			dialers(map[string]string{"EXIT": "front", "f1": "ts", "f2": "ts"}, "front", "front-auto", "ts"),
+			map[string]string{"front": "front-auto", "front-auto": "f2"},
+			[]string{"ts", "f2", "EXIT"},
 		},
 		{
 			"前置组没有唯一选中项（负载均衡）",
@@ -148,7 +156,7 @@ func TestChainThroughRealGroups(t *testing.T) {
 		front := dnsTestGroup(t, "FRONT", kind, ts, relay)
 		all := map[string]C.Proxy{"EXIT": exit, "FRONT": front, tsProxyName: ts, "relay": relay}
 		got := chainOf("EXIT", dialerLookup(all), selectedLookup(all))
-		if want := []string{tsProxyName, "FRONT", "EXIT"}; !reflect.DeepEqual(got, want) {
+		if want := []string{tsProxyName, "EXIT"}; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: chain = %v, want %v", kind, got, want)
 		}
 	}
@@ -159,6 +167,145 @@ func TestChainThroughRealGroups(t *testing.T) {
 	}
 	if got := selectedLookup(all)("EXIT"); got != "" {
 		t.Errorf("plain node has a selection: %q", got)
+	}
+}
+
+func TestFrontGroupOf(t *testing.T) {
+	groups := map[string]bool{"front": true, "LB": true, "PROXY": true}
+	isGroup := func(n string) bool { return groups[n] }
+	fronts := map[string]bool{"front": true}
+	cases := []struct {
+		name, member string
+		dialer       func(string) (string, bool)
+		want         string
+	}{
+		{"直接经前置组", "EXIT", dialers(map[string]string{"EXIT": "front"}, "front"), "front"},
+		{"先经一个节点再到前置组", "EXIT", dialers(map[string]string{"EXIT": "relay", "relay": "front"}, "front"), "front"},
+		{"前置是普通节点", "EXIT", dialers(map[string]string{"EXIT": "f1", "f1": "ts"}, "ts"), ""},
+		{"第一个组不是前置组", "EXIT", dialers(map[string]string{"EXIT": "LB"}, "LB"), ""},
+		{"没有 dialer-proxy", "EXIT", dialers(map[string]string{"EXIT": ""}), ""},
+		{"成员自己是组", "PROXY", dialers(nil, "PROXY"), ""},
+		{"环", "a", dialers(map[string]string{"a": "b", "b": "a"}), ""},
+		{"不存在的名字", "a", dialers(map[string]string{"a": "ghost"}), ""},
+	}
+	for _, c := range cases {
+		if got := frontGroupOf(c.member, c.dialer, isGroup, fronts); got != c.want {
+			t.Errorf("%s: front = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestResolveSelected(t *testing.T) {
+	sel := selections(map[string]string{"front": "front-auto", "front-auto": "f2", "loop": "loop2", "loop2": "loop"})
+	for _, c := range [][2]string{{"front", "f2"}, {"front-auto", "f2"}, {"f2", "f2"}, {"loop", "loop2"}} {
+		if got := resolveSelected(c[0], sel); got != c[1] {
+			t.Errorf("resolveSelected(%q) = %q, want %q", c[0], got, c[1])
+		}
+	}
+}
+
+// frontTestProxies 搭一份 mba 写法的前置：front（select）= [front-auto（fallback）, f1, f2]，f1 / f2 经 ts；
+// EXIT 经 front，PROXY = [EXIT]。bare 是裸的 fallback 前置，EXIT2 经它。
+func frontTestProxies(t *testing.T) map[string]C.Proxy {
+	t.Helper()
+	ts := dnsTestNode(tsProxyName)
+	f1, f2 := dnsTestNode("f1"), dnsTestNode("f2")
+	f1.dialer, f2.dialer = tsProxyName, tsProxyName
+	auto := dnsTestGroup(t, "front-auto", "fallback", f1, f2)
+	front := dnsTestGroup(t, "front", "select", auto, f1, f2)
+	bare := dnsTestGroup(t, "bare", "fallback", f1, f2)
+	exit, exit2 := dnsTestNode("EXIT"), dnsTestNode("EXIT2")
+	exit.dialer, exit2.dialer = "front", "bare"
+	proxy := dnsTestGroup(t, "PROXY", "select", exit, exit2)
+	return map[string]C.Proxy{
+		tsProxyName: ts, "f1": f1, "f2": f2, "front-auto": auto, "front": front, "bare": bare,
+		"EXIT": exit, "EXIT2": exit2, "PROXY": proxy,
+	}
+}
+
+func TestFrontGroupSet(t *testing.T) {
+	all := frontTestProxies(t)
+	if got, want := frontGroupSet(all), map[string]bool{"front": true, "bare": true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("fronts = %v, want %v", got, want)
+	}
+	if got, want := groupNames(all), []string{"PROXY"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("groups = %v, want %v (front groups must not become exit groups)", got, want)
+	}
+	// 同时是别的组成员的组照旧是出口组：PROXY 的成员 EXIT 的 dialer-proxy 指向 HK，HK 又在 PROXY 里
+	hk := dnsTestGroup(t, "HK", "select", dnsTestNode("hk1"))
+	land := dnsTestNode("land")
+	land.dialer = "HK"
+	main := dnsTestGroup(t, "MAIN", "select", hk, land)
+	all2 := map[string]C.Proxy{"HK": hk, "land": land, "MAIN": main}
+	if got := frontGroupSet(all2); len(got) != 0 {
+		t.Errorf("group used by another group is not a front: %v", got)
+	}
+}
+
+func TestSnapshotFronts(t *testing.T) {
+	all := frontTestProxies(t)
+	got := snapshotFronts(all, nil)
+	if len(got) != 2 || got[0].Name != "bare" || got[1].Name != "front" {
+		t.Fatalf("fronts = %+v", got)
+	}
+	names := func(ps []proxyJSON) []string {
+		var out []string
+		for _, p := range ps {
+			out = append(out, p.Name)
+		}
+		return out
+	}
+	bare, front := got[0], got[1]
+	if bare.Selectable || bare.Auto != "bare" || bare.AutoType != "Fallback" || bare.Now != "" || bare.Use != "f1" ||
+		!reflect.DeepEqual(names(bare.Proxies), []string{"f1", "f2"}) {
+		t.Errorf("bare = %+v", bare)
+	}
+	if !front.Selectable || front.Type != "Selector" || front.Auto != "front-auto" || front.AutoType != "Fallback" ||
+		front.Now != "front-auto" || front.Use != "f1" || !reflect.DeepEqual(names(front.Proxies), []string{"f1", "f2"}) {
+		t.Errorf("front = %+v", front)
+	}
+	if c := front.Proxies[1].Chain; !reflect.DeepEqual(c, []string{tsProxyName, "f2"}) {
+		t.Errorf("candidate chain = %v", c)
+	}
+	// 固定到 f2：Now、Use 都是它
+	sel := all["front"].Adapter().(outboundgroup.SelectAble)
+	if err := sel.Set("f2"); err != nil {
+		t.Fatal(err)
+	}
+	front = snapshotFronts(all, nil)[1]
+	if front.Now != "f2" || front.Use != "f2" {
+		t.Errorf("pinned: now=%q use=%q", front.Now, front.Use)
+	}
+	// 出口的链路折掉组名，并标出前置组
+	l := newProxyLookups(all, nil)
+	e := l.entry(all["EXIT"], defaultTestURL)
+	if !reflect.DeepEqual(e.Chain, []string{tsProxyName, "f2", "EXIT"}) || e.Front != "front" {
+		t.Errorf("exit entry = %+v", e)
+	}
+	if e2 := l.entry(all["EXIT2"], defaultTestURL); e2.Front != "bare" {
+		t.Errorf("exit2 front = %q", e2.Front)
+	}
+	if f := l.entry(all["f1"], defaultTestURL); f.Front != "" {
+		t.Errorf("leaf front = %q", f.Front)
+	}
+}
+
+func TestFrontCandidatesSelectOnlyWrapsAuto(t *testing.T) {
+	f1, f2 := dnsTestNode("f1"), dnsTestNode("f2")
+	auto := dnsTestGroup(t, "front-auto", "url-test", f1, f2)
+	front := dnsTestGroup(t, "front", "select", auto)
+	cands, a, selectable := frontCandidates(front)
+	if selectable || a == nil || a.Name() != "front-auto" || len(cands) != 2 {
+		t.Errorf("select wrapping only an auto group: selectable=%v auto=%v cands=%d", selectable, a, len(cands))
+	}
+	plain := dnsTestGroup(t, "plain", "select", f1, f2)
+	cands, a, selectable = frontCandidates(plain)
+	if !selectable || a != nil || len(cands) != 2 {
+		t.Errorf("plain select: selectable=%v auto=%v cands=%d", selectable, a, len(cands))
+	}
+	lb := dnsTestGroup(t, "lb", "load-balance", f1, f2)
+	if cands, _, _ := frontCandidates(lb); cands != nil {
+		t.Errorf("load-balance has no candidates: %d", len(cands))
 	}
 }
 
@@ -188,8 +335,9 @@ func TestOrderGroups(t *testing.T) {
 		{Name: "PROXY", Selector: true},
 		{Name: "Extra B", Selector: true},
 		{Name: "Extra A", Selector: true},
+		{Name: "front", Selector: true, Front: true}, // 前置组不当出口组
 	}
-	order := []string{"DIRECT", "REJECT", "node1", "PROXY", "auto", "Netflix", "秘密"}
+	order := []string{"front", "DIRECT", "REJECT", "node1", "PROXY", "auto", "Netflix", "秘密"}
 	got := orderGroups(cands, order)
 	want := []string{"PROXY", "Netflix", "Extra A", "Extra B"}
 	if !reflect.DeepEqual(got, want) {

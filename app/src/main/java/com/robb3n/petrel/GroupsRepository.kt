@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import org.json.JSONObject
 
 data class ProxyUi(
     val name: String,
@@ -23,6 +24,8 @@ data class ProxyUi(
     val relays: List<String> = emptyList(),
     /** 服务器地址（host:port）；组、DIRECT 等没有地址的为空串。记下的出口 IP 按「名字 + 地址」对应。 */
     val addr: String = "",
+    /** 链路经过的前置组（[FrontGroupUi.name]），没有为空串。 */
+    val front: String = "",
 ) {
     /** 链路经过 tailnet（`ts`）：仅代理模式下不可用。 */
     val viaTailnet: Boolean get() = TS_NODE in chain
@@ -41,11 +44,37 @@ data class ProxyGroupUi(
     val proxies: List<ProxyUi>,
 )
 
+/**
+ * 前置组（Go 侧 `Fronts()`，docs/spec/front-picker.md）：被出口的 dialer-proxy 引用、不当出口组列出的组。
+ * [auto] 是「自动」那一项（select 里唯一的 url-test / fallback 组；前置组自己是自动组时就是它自己），[selectable] 能在界面上切，
+ * [now] 是 select 当前选中的成员（只读时为空串），[use] 是一路选中到底正在用的那条，[proxies] 是候选。
+ */
+data class FrontGroupUi(
+    val name: String,
+    val type: String,
+    val auto: String,
+    val autoType: String,
+    val selectable: Boolean,
+    val now: String,
+    val use: String,
+    val testURL: String,
+    val proxies: List<ProxyUi>,
+) {
+    /** 固定的那条：能切、选中的不是「自动」时；没有「自动」那一项的 select 总是固定的。 */
+    val pinned: String? get() = now.takeIf { selectable && it.isNotEmpty() && it != auto }
+
+    /** 「自动」那一项是 fallback（按顺序用第一条通的）；否则是 url-test（挑最快的）。 */
+    val fallback: Boolean get() = autoType == "Fallback"
+}
+
 /** 可切换组的数据：跟随 CoreBridge.state，VPN 不在 running 时清空，进入 running 或 groupsRev 变化时重拉。 */
 object GroupsRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _groups = MutableStateFlow<List<ProxyGroupUi>>(emptyList())
     val groups: StateFlow<List<ProxyGroupUi>> = _groups
+    private val _fronts = MutableStateFlow<List<FrontGroupUi>>(emptyList())
+    /** 前置组：与 [groups] 同一次重拉。 */
+    val fronts: StateFlow<List<FrontGroupUi>> = _fronts
     private val _testing = MutableStateFlow(false)
     val testing: StateFlow<Boolean> = _testing
 
@@ -62,7 +91,12 @@ object GroupsRepository {
                 .map { if (it.running) it.groupsRev else -1 }
                 .distinctUntilChanged()
                 .collect { rev ->
-                    if (rev < 0) _groups.value = emptyList() else reload()
+                    if (rev < 0) {
+                        _groups.value = emptyList()
+                        _fronts.value = emptyList()
+                    } else {
+                        reload()
+                    }
                 }
         }
     }
@@ -73,13 +107,22 @@ object GroupsRepository {
             .onFailure { PLog.w("groups failed: ${it.javaClass.simpleName}") }
             .getOrNull() ?: return
         _groups.value = parsed
+        _fronts.value = runCatching { parseFronts(Ptcore.fronts()) }
+            .onFailure { PLog.w("fronts failed: ${it.javaClass.simpleName}") }
+            .getOrDefault(emptyList())
     }
 
-    /** 乐观更新选中项，失败时回滚并回调错误信息（在 IO 线程回调）。 */
-    fun select(group: String, name: String, onError: (String) -> Unit) {
-        // 两处写都用 update（CAS）：reload 在另一个 IO 线程上整表替换，非原子的读改写会把它刚写进来的延迟盖回旧值
+    /**
+     * 乐观更新选中项，失败时回滚并回调错误信息（在 IO 线程回调），成功时回调 [onDone]（IO 线程）。
+     * [group] 是出口组或前置组（[fronts]）都行：Go 侧同一个 SelectProxy。
+     */
+    fun select(group: String, name: String, onError: (String) -> Unit, onDone: () -> Unit = {}) {
+        // 几处写都用 update（CAS）：reload 在另一个 IO 线程上整表替换，非原子的读改写会把它刚写进来的延迟盖回旧值
         val old = _groups.value.firstOrNull { it.name == group }?.now
+        val oldFront = _fronts.value.firstOrNull { it.name == group }
         _groups.update { gs -> gs.map { if (it.name == group) it.copy(now = name) else it } }
+        // 前置组：固定到某条时在用的就是它；切回「自动」时在用哪条等 Go 侧重拉
+        _fronts.update { fs -> fs.map { if (it.name == group) it.copy(now = name, use = if (name == it.auto) it.use else name) else it } }
         scope.launch {
             runCatching { Ptcore.selectProxy(group, name) }.onFailure {
                 // 错误信息带着组名与节点名（配置内容），只给界面
@@ -88,8 +131,11 @@ object GroupsRepository {
                 if (old != null) {
                     _groups.update { gs -> gs.map { g -> if (g.name == group && g.now == name) g.copy(now = old) else g } }
                 }
+                if (oldFront != null) {
+                    _fronts.update { fs -> fs.map { f -> if (f.name == group && f.now == name) oldFront else f } }
+                }
                 onError(it.message ?: "未知错误")
-            }
+            }.onSuccess { onDone() }
         }
     }
 
@@ -142,24 +188,47 @@ object GroupsRepository {
         val arr = JSONArray(json)
         return List(arr.length()) { i ->
             val g = arr.getJSONObject(i)
-            val ps = g.optJSONArray("proxies") ?: JSONArray()
             ProxyGroupUi(
                 name = g.getString("name"),
                 now = g.optString("now"),
                 testURL = g.optString("testURL"),
-                proxies = List(ps.length()) { j ->
-                    val p = ps.getJSONObject(j)
-                    val chain = p.optJSONArray("chain") ?: JSONArray()
-                    val relays = p.optJSONArray("relays") ?: JSONArray()
-                    ProxyUi(
-                        name = p.getString("name"),
-                        type = p.optString("type"),
-                        chain = List(chain.length()) { chain.getString(it) },
-                        delay = p.optInt("delay", -1),
-                        relays = List(relays.length()) { relays.getString(it) },
-                        addr = p.optString("addr"),
-                    )
-                },
+                proxies = proxies(g),
+            )
+        }
+    }
+
+    internal fun parseFronts(json: String): List<FrontGroupUi> {
+        val arr = JSONArray(json)
+        return List(arr.length()) { i ->
+            val g = arr.getJSONObject(i)
+            FrontGroupUi(
+                name = g.getString("name"),
+                type = g.optString("type"),
+                auto = g.optString("auto"),
+                autoType = g.optString("autoType"),
+                selectable = g.optBoolean("selectable"),
+                now = g.optString("now"),
+                use = g.optString("use"),
+                testURL = g.optString("testURL"),
+                proxies = proxies(g),
+            )
+        }
+    }
+
+    private fun proxies(g: JSONObject): List<ProxyUi> {
+        val ps = g.optJSONArray("proxies") ?: JSONArray()
+        return List(ps.length()) { j ->
+            val p = ps.getJSONObject(j)
+            val chain = p.optJSONArray("chain") ?: JSONArray()
+            val relays = p.optJSONArray("relays") ?: JSONArray()
+            ProxyUi(
+                name = p.getString("name"),
+                type = p.optString("type"),
+                chain = List(chain.length()) { chain.getString(it) },
+                delay = p.optInt("delay", -1),
+                relays = List(relays.length()) { relays.getString(it) },
+                addr = p.optString("addr"),
+                front = p.optString("front"),
             )
         }
     }

@@ -31,7 +31,7 @@ class PetrelTileService : TileService() {
         watch?.cancel()
         // 副标题跟着链路体检走（出口延迟、偏慢、哪里不通）：三路任何一路变了都刷新
         watch = scope.launch {
-            combine(CoreBridge.state, HealthRepository.data, GroupsRepository.groups) { _, _, _ -> }.collect { refresh() }
+            combine(CoreBridge.state, HealthRepository.data, GroupsRepository.groups, GroupsRepository.fronts) { _, _, _, _ -> }.collect { refresh() }
         }
     }
 
@@ -85,7 +85,7 @@ class PetrelTileService : TileService() {
         tile.icon = Icon.createWithResource(this, R.drawable.ic_tile)
         tile.state = if (s.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         val groups = GroupsRepository.groups.value
-        tile.subtitle = tileSubtitle(s, if (healthApplies(s)) healthVerdict(HealthRepository.data.value, groups) else HealthVerdict.UNKNOWN)
+        tile.subtitle = tileSubtitle(s, if (healthApplies(s)) healthVerdict(HealthRepository.data.value, groups, fronts = GroupsRepository.fronts.value) else HealthVerdict.UNKNOWN)
         tile.updateTile()
     }
 }

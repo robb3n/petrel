@@ -182,6 +182,7 @@ internal fun HealthBanner(b: Banner, a: PetrelActions) {
                 BannerTarget.Details -> a.openHealth
                 BannerTarget.Nodes -> a.openNodes
                 BannerTarget.Tailnet -> a.openTailnet
+                BannerTarget.Front -> ({ b.front?.let(a.openFront) ?: a.openNodes() })
             }
             Box(
                 Modifier
@@ -260,9 +261,16 @@ internal fun RouteCard(ui: HomeUi, a: PetrelActions) {
     ) {
         val ip = ui.exitIp.takeIf { ui.exitIpPlace == ExitIpPlace.Chain }
         stops.forEachIndexed { i, stop ->
+            val chip = stop.chip
             StopRow(
                 stop, delay = ui.exitView, ip = if (stop.kind == StopKind.Exit) ip else null,
-                onClick = if (stop.kind == StopKind.Exit || stop.kind == StopKind.Front || stop.kind == StopKind.Tailnet) a.openNodes else null,
+                // 前置那一站有「自动 / 固定」时点开前置弹层，否则同出口、tailnet 一样去节点页
+                onClick = when {
+                    chip != null -> ({ a.openFront(chip.group) })
+                    stop.kind == StopKind.Exit || stop.kind == StopKind.Front || stop.kind == StopKind.Tailnet -> a.openNodes
+                    else -> null
+                },
+                clickLabel = if (chip != null) "换前置" else "切换出口",
                 modifier = Modifier.onPlaced { rows[i] = it.positionInParent().y to it.size.height.toFloat() },
             )
         }
@@ -288,7 +296,14 @@ private fun DrawScope.drawRail(tone: RailTone, c: ShoalColors, x: Float, top: Fl
 
 /** `.stop`：一站（内边距 8/10、圆角 14、间距 10；点 11 外加 3dp 底色描边，左右外边距 4；名字 13.5/500，副文字 11.5，红 / 黄时跟着着色）。 */
 @Composable
-private fun StopRow(stop: RouteStop, delay: com.robb3n.petrel.ui.model.DelayView, ip: ExitIpUi?, onClick: (() -> Unit)?, modifier: Modifier) {
+private fun StopRow(
+    stop: RouteStop,
+    delay: com.robb3n.petrel.ui.model.DelayView,
+    ip: ExitIpUi?,
+    onClick: (() -> Unit)?,
+    clickLabel: String,
+    modifier: Modifier,
+) {
     val c = Shoal.colors
     val sel = stop.kind == StopKind.Exit
     val bg = if (sel) c.butter else c.sf2
@@ -298,7 +313,7 @@ private fun StopRow(stop: RouteStop, delay: com.robb3n.petrel.ui.model.DelayView
             .fillMaxWidth()
             .clip(shape)
             .background(if (sel) c.butter else Color.Transparent)
-            .then(if (onClick != null) Modifier.pressHighlight(onClickLabel = "切换出口", role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressHighlight(onClickLabel = clickLabel, role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -324,6 +339,8 @@ private fun StopRow(stop: RouteStop, delay: com.robb3n.petrel.ui.model.DelayView
             }
         }
         if (sel) LatBadge(delay.text, delay.band, stale = delay.stale)
+        // `.stop .fchip{margin-left:2px}`
+        stop.chip?.let { FrontChipView(it, Modifier.padding(start = 2.dp)) }
     }
 }
 

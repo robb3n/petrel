@@ -59,8 +59,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -203,6 +206,9 @@ fun ListRow(
     subColor: Color? = null,
     /** 副文允许折行（首次使用的步骤说明）。 */
     subWrap: Boolean = false,
+    /** 副文后面接一段换了颜色的字（前置弹层的「 · 在用」）。 */
+    subTail: String? = null,
+    subTailColor: Color? = null,
     role: Role? = null,
     onClick: (() -> Unit)? = null,
     onClickLabel: String? = null,
@@ -258,8 +264,17 @@ fun ListRow(
                 if (titleWrap) CssLines(title.breakAfterHyphens(), titleStyle, titleTint, maxLines = 2) else CssText(title, titleStyle, titleTint)
                 if (sub != null) {
                     val subStyle = ui(11.5f).let { if (subTabular) it.tabular() else it }
-                    if (subWrap) CssLines(sub, subStyle, subColor ?: c.tx2, Modifier.padding(top = 1.dp))
-                    else CssText(sub, subStyle, subColor ?: c.tx2, Modifier.padding(top = 1.dp))
+                    if (subWrap) {
+                        CssLines(sub, subStyle, subColor ?: c.tx2, Modifier.padding(top = 1.dp))
+                    } else if (subTail != null) {
+                        val text = buildAnnotatedString {
+                            append(sub)
+                            withStyle(SpanStyle(color = subTailColor ?: c.tx)) { append(subTail) }
+                        }
+                        CssText(text, subStyle, subColor ?: c.tx2, Modifier.padding(top = 1.dp))
+                    } else {
+                        CssText(sub, subStyle, subColor ?: c.tx2, Modifier.padding(top = 1.dp))
+                    }
                 }
             }
             trailing?.invoke(this)

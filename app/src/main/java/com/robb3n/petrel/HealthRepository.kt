@@ -38,7 +38,7 @@ data class HealthCheck(
 /** 到前置所在 tailnet 节点的那一跳：[path] 为 null 表示在 tailnet 里没找到那台。 */
 data class TailnetHop(val check: HealthCheck, val peer: String, val path: PeerPath?, val relay: String)
 
-/** 当前出口链路上一个前置自己的测速。 */
+/** 当前出口链路上一个前置自己的测速；出口经前置组时，组里每条候选都有一条（docs/spec/front-picker.md）。 */
 data class FrontResult(val name: String, val ok: Boolean, val ms: Int)
 
 /** 最近一轮链路体检（docs/spec/health-check.md）。[at] 是测完的时刻（毫秒），没测过为 0。 */

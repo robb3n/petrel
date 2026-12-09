@@ -45,6 +45,8 @@ type proxyJSON struct {
 	Delay  int      `json:"delay"` // -1 没测过，0 失败 / 超时，其余为毫秒
 	// Addr 是节点的服务器地址（host:port），组、DIRECT 等没有地址的为空串。Kotlin 用「名字 + 地址」给记下的出口 IP 作键
 	Addr string `json:"addr"`
+	// Front 是链路经过的前置组（见 frontGroupSet），没有为空串。Kotlin 按它找 Fronts() 里的那一组，给前置一站挂切换钮
+	Front string `json:"front"`
 }
 
 type groupJSON struct {
@@ -54,14 +56,32 @@ type groupJSON struct {
 	Proxies []proxyJSON `json:"proxies"`
 }
 
+// frontGroupJSON 是一个前置组（docs/spec/front-picker.md）：连接页前置那一站、节点页链路底座的前置一行点开的弹层按它画。
+type frontGroupJSON struct {
+	Name string `json:"name"`
+	Type string `json:"type"` // Selector / URLTest / Fallback
+	// Auto 是「自动」那一项：select 里唯一的 url-test / fallback 组；前置组自己是 url-test / fallback 时就是它自己；没有时为空串
+	Auto     string `json:"auto"`
+	AutoType string `json:"autoType"`
+	// Selectable：能在界面上切（select 组，且除了 Auto 还有别的成员）。只读的前置组只给看在用哪条
+	Selectable bool `json:"selectable"`
+	// Now 是 select 当前选中的成员（Auto 或某条前置）；只读时为空串
+	Now string `json:"now"`
+	// Use 是一路选中到底、正在用的那条
+	Use     string      `json:"use"`
+	TestURL string      `json:"testURL"`
+	Proxies []proxyJSON `json:"proxies"` // 候选：select 的成员去掉 Auto；只读时是自动组的成员
+}
+
 // groupCandidate 是 tunnel.Proxies() 里一个代理的筛选所需信息，纯数据，便于单测。
 type groupCandidate struct {
 	Name     string
 	Selector bool // Type() == C.Selector 且 adapter 实现了 outboundgroup.ProxyGroup
 	Hidden   bool
+	Front    bool // 前置组（frontGroupSet）：在前置弹层里切，不当出口组列出
 }
 
-// orderGroups 筛出可手动切换的组并排序：Selector、非 hidden、非 GLOBAL；
+// orderGroups 筛出可手动切换的组并排序：Selector、非 hidden、非 GLOBAL、不是前置组；
 // 顺序跟随 GLOBAL 组成员的顺序（即配置文件里 proxy-groups 的顺序），不在其中的排最后并按名字排序。
 func orderGroups(cands []groupCandidate, globalOrder []string) []string {
 	index := make(map[string]int, len(globalOrder))
@@ -72,7 +92,7 @@ func orderGroups(cands []groupCandidate, globalOrder []string) []string {
 	}
 	var names []string
 	for _, c := range cands {
-		if !c.Selector || c.Hidden || c.Name == globalGroupName {
+		if !c.Selector || c.Hidden || c.Front || c.Name == globalGroupName {
 			continue
 		}
 		names = append(names, c.Name)
@@ -94,9 +114,10 @@ func orderGroups(cands []groupCandidate, globalOrder []string) []string {
 
 // chainOf 从成员出发，沿 dialer-proxy 逐级找上一跳，返回「第一跳 → … → 成员自己」。
 // dialerOf(name) 返回 name 的 dialer-proxy（没有则空串）；第二个返回值表示 name 是否是已知节点。
-// dialer-proxy 指向代理组时穿过去：组的前面接它当前选中的成员（selectedOf，没有唯一选中项时为空串），
+// dialer-proxy 指向代理组时穿过去：换成组当前选中的成员（selectedOf，没有唯一选中项时为空串），
 // 再从那个成员继续往前找。否则前置组选中 ts 时链里看不到 ts，仅代理模式下认不出这个节点用不了。
-// 成员自己是组时不往里走：它在界面上就是一个可选项。
+// 落到了选中项上的组不留在链里：实际的一跳是那个成员，组名留着会被界面当成一站一站的前置（docs/spec/front-picker.md）。
+// 没有唯一选中项的组（负载均衡）留在链里。成员自己是组时不往里走：它在界面上就是一个可选项。
 // 遇到环或引用了不存在的名字就截断，总长度上限 maxChainDepth。
 func chainOf(name string, dialerOf func(string) (string, bool), selectedOf func(string) string) []string {
 	rev := []string{name}
@@ -119,13 +140,50 @@ func chainOf(name string, dialerOf func(string) (string, bool), selectedOf func(
 		if !ok || !push(d) {
 			break
 		}
-		for push(selectedOf(cur)) { // 组里选中的还是组时一路往下
+		for push(selectedOf(cur)) { // 组里选中的还是组时一路往下；组本身从链里拿掉
+			rev = append(rev[:len(rev)-2], cur)
 		}
 	}
 	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
 		rev[i], rev[j] = rev[j], rev[i]
 	}
 	return rev
+}
+
+// frontGroupOf 沿 dialer-proxy 往前找成员 name 经过的前置组：遇到的第一个组在 fronts 里就是它，不在（负载均衡等）就没有。
+// 成员自己是组、途中没有组、遇到环或不存在的名字时为空串。
+func frontGroupOf(name string, dialerOf func(string) (string, bool), isGroup func(string) bool, fronts map[string]bool) string {
+	seen := map[string]bool{name: true}
+	cur := name
+	for i := 0; i < maxChainDepth; i++ {
+		d, ok := dialerOf(cur)
+		if !ok || d == "" || seen[d] {
+			return ""
+		}
+		if fronts[d] {
+			return d
+		}
+		if _, known := dialerOf(d); !known || isGroup(d) {
+			return ""
+		}
+		seen[d] = true
+		cur = d
+	}
+	return ""
+}
+
+// resolveSelected 从组出发沿选中项一路走到不是组的那一个；name 本身不是组时就是它自己。
+func resolveSelected(name string, selectedOf func(string) string) string {
+	seen := map[string]bool{name: true}
+	for i := 0; i < maxChainDepth; i++ {
+		s := selectedOf(name)
+		if s == "" || seen[s] {
+			break
+		}
+		seen[s] = true
+		name = s
+	}
+	return name
 }
 
 // withVias 把中转标注插进链路：每一跳如果有 petrel-via，就在它前面加上中转名。返回新链路与其中的中转名。
@@ -219,12 +277,76 @@ func selectorGroup(p C.Proxy) (outboundgroup.ProxyGroup, bool) {
 	return g, ok
 }
 
-// groupNames 返回按配置顺序排好的可手动切换组名。
+// frontGroupSet 返回前置组：被节点的 dialer-proxy 引用，又不是别的组（GLOBAL 除外）的成员、也不是规则目标的
+// select / url-test / fallback 组。它们只在链路里当前置：不当出口组列出，在前置弹层里切（docs/spec/front-picker.md）。
+// 同时被规则或别的组用到的组照旧是出口组，免得像 PROXY 这样的主组因为某个节点 dialer-proxy 指向它就从列表里消失。
+func frontGroupSet(all map[string]C.Proxy) map[string]bool {
+	refs := map[string]bool{}
+	addRef := func(p C.Proxy) {
+		if d := p.ProxyInfo().DialerProxy; d != "" {
+			refs[d] = true
+		}
+	}
+	for _, p := range all {
+		addRef(p)
+	}
+	for _, pd := range tunnel.Providers() {
+		for _, p := range pd.Proxies() {
+			addRef(p)
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	used := map[string]bool{}
+	for name, p := range all {
+		if name == globalGroupName {
+			continue
+		}
+		if g, ok := p.Adapter().(outboundgroup.ProxyGroup); ok {
+			for _, m := range g.Proxies() {
+				used[m.Name()] = true
+			}
+		}
+	}
+	for _, r := range tunnel.Rules() {
+		used[r.Adapter()] = true
+	}
+	out := map[string]bool{}
+	for name := range refs {
+		p, ok := all[name]
+		if !ok || used[name] {
+			continue
+		}
+		if _, ok := p.Adapter().(outboundgroup.ProxyGroup); !ok {
+			continue
+		}
+		switch p.Type() {
+		case C.Selector, C.URLTest, C.Fallback:
+			out[name] = true
+		}
+	}
+	return out
+}
+
+func isGroupLookup(all map[string]C.Proxy) func(string) bool {
+	return func(name string) bool {
+		p, ok := all[name]
+		if !ok {
+			return false
+		}
+		_, g := p.Adapter().(outboundgroup.ProxyGroup)
+		return g
+	}
+}
+
+// groupNames 返回按配置顺序排好的可手动切换组名（不含前置组）。
 func groupNames(all map[string]C.Proxy) []string {
+	fronts := frontGroupSet(all)
 	var cands []groupCandidate
 	for name, p := range all {
 		g, ok := selectorGroup(p)
-		cands = append(cands, groupCandidate{Name: name, Selector: ok, Hidden: ok && g.Hidden()})
+		cands = append(cands, groupCandidate{Name: name, Selector: ok, Hidden: ok && g.Hidden(), Front: fronts[name]})
 	}
 	var order []string
 	if g, ok := all[globalGroupName]; ok {
@@ -293,10 +415,35 @@ func currentVias() map[string]string {
 	return vias // Start 整份替换、不原地改，锁外只读是安全的
 }
 
+// proxyLookups 是一次快照里推链路要用的查表，免得每个成员重算前置组。
+type proxyLookups struct {
+	dialerOf   func(string) (string, bool)
+	selectedOf func(string) string
+	isGroup    func(string) bool
+	fronts     map[string]bool
+	vias       map[string]string
+}
+
+func newProxyLookups(all map[string]C.Proxy, vias map[string]string) proxyLookups {
+	return proxyLookups{dialerLookup(all), selectedLookup(all), isGroupLookup(all), frontGroupSet(all), vias}
+}
+
+func (l proxyLookups) entry(m C.Proxy, url string) proxyJSON {
+	chain, relays := withVias(chainOf(m.Name(), l.dialerOf, l.selectedOf), l.vias)
+	return proxyJSON{
+		Name:   m.Name(),
+		Type:   m.Type().String(),
+		Chain:  chain,
+		Relays: relays,
+		Delay:  memberDelay(m, url),
+		Addr:   m.Addr(),
+		Front:  frontGroupOf(m.Name(), l.dialerOf, l.isGroup, l.fronts),
+	}
+}
+
 func snapshotGroups() []groupJSON {
 	all := tunnel.Proxies()
-	dialerOf, selectedOf := dialerLookup(all), selectedLookup(all)
-	viaMap := currentVias()
+	l := newProxyLookups(all, currentVias())
 	out := []groupJSON{}
 	for _, name := range groupNames(all) {
 		p := all[name]
@@ -304,19 +451,99 @@ func snapshotGroups() []groupJSON {
 		url := groupTestURL(p)
 		gj := groupJSON{Name: name, Now: g.Now(), TestURL: url, Proxies: []proxyJSON{}}
 		for _, m := range g.Proxies() {
-			chain, relays := withVias(chainOf(m.Name(), dialerOf, selectedOf), viaMap)
-			gj.Proxies = append(gj.Proxies, proxyJSON{
-				Name:   m.Name(),
-				Type:   m.Type().String(),
-				Chain:  chain,
-				Relays: relays,
-				Delay:  memberDelay(m, url),
-				Addr:   m.Addr(),
-			})
+			gj.Proxies = append(gj.Proxies, l.entry(m, url))
 		}
 		out = append(out, gj)
 	}
 	return out
+}
+
+func isAutoGroup(p C.Proxy) bool {
+	if _, ok := p.Adapter().(outboundgroup.ProxyGroup); !ok {
+		return false
+	}
+	t := p.Type()
+	return t == C.URLTest || t == C.Fallback
+}
+
+// frontCandidates 返回前置组的候选与「自动」那一项：
+// select 里恰好有一个 url-test / fallback 成员时它是 auto，候选是其余成员；select 只包了一个自动组时候选取自动组的成员（只读）；
+// 前置组自己是 url-test / fallback 时 auto 是它自己，候选是它的成员（只读，切换交给 mihomo）。
+func frontCandidates(p C.Proxy) (cands []C.Proxy, auto C.Proxy, selectable bool) {
+	g, ok := p.Adapter().(outboundgroup.ProxyGroup)
+	if !ok {
+		return nil, nil, false
+	}
+	members := g.Proxies()
+	if isAutoGroup(p) {
+		return members, p, false
+	}
+	if p.Type() != C.Selector {
+		return nil, nil, false
+	}
+	for _, m := range members {
+		if isAutoGroup(m) {
+			if auto != nil {
+				auto = nil // 不止一个自动组：没有「自动」那一项，都当普通候选
+				break
+			}
+			auto = m
+		}
+	}
+	for _, m := range members {
+		if auto == nil || m.Name() != auto.Name() {
+			cands = append(cands, m)
+		}
+	}
+	if len(cands) > 0 {
+		return cands, auto, true
+	}
+	if auto != nil {
+		ag, _ := auto.Adapter().(outboundgroup.ProxyGroup)
+		return ag.Proxies(), auto, false
+	}
+	return nil, nil, false
+}
+
+func snapshotFronts(all map[string]C.Proxy, vias map[string]string) []frontGroupJSON {
+	l := newProxyLookups(all, vias)
+	names := make([]string, 0, len(l.fronts))
+	for n := range l.fronts {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	out := []frontGroupJSON{}
+	for _, name := range names {
+		p := all[name]
+		cands, auto, selectable := frontCandidates(p)
+		url := groupTestURL(p)
+		fj := frontGroupJSON{Name: name, Type: p.Type().String(), Selectable: selectable, Use: resolveSelected(name, l.selectedOf), Proxies: []proxyJSON{}}
+		if auto != nil {
+			fj.Auto, fj.AutoType = auto.Name(), auto.Type().String()
+			url = groupTestURL(auto) // 候选的读数取自动组自己的测速
+		}
+		if selectable {
+			fj.Now = l.selectedOf(name)
+		}
+		fj.TestURL = url
+		for _, m := range cands {
+			fj.Proxies = append(fj.Proxies, l.entry(m, url))
+		}
+		out = append(out, fj)
+	}
+	return out
+}
+
+// Fronts 返回前置组（JSON 数组，docs/spec/front-picker.md）；VPN 未运行时返回 "[]"。切换用 SelectProxy(前置组名, 候选名或 auto)。
+func Fronts() string {
+	if !running() {
+		return "[]"
+	}
+	b, err := json.Marshal(snapshotFronts(tunnel.Proxies(), currentVias()))
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
 }
 
 // currentExit 返回第一个可切换组当前选中的节点名，没有组时为空串。
@@ -395,8 +622,12 @@ func SelectProxy(group string, name string) error {
 	if activeDNSRoutes != nil {
 		activeDNSRoutes.reconcile(tunnel.Proxies(), statistic.DefaultManager, clearDNSCache)
 	}
-	// 组名、节点名是配置内容，不进日志
-	logf("info", "select: closed %d connections", closed)
+	// 组名、节点名是配置内容，不进日志；前置组只记「切了前置」
+	what := "select"
+	if frontGroupSet(all)[group] {
+		what = "select front"
+	}
+	logf("info", "%s: closed %d connections", what, closed)
 
 	bumpGroups(gen, currentExit(), true)
 	return nil

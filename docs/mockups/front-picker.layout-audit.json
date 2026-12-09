@@ -1,0 +1,116 @@
+{
+  "page": "front-picker.html",
+  "viewport": [
+    1440,
+    1000
+  ],
+  "wait": 1500,
+  "icons": [
+    ".ms"
+  ],
+  "variants": {
+    "theme": [
+      "",
+      {
+        "label": "深",
+        "query": "theme=dark"
+      }
+    ]
+  },
+  "states": [
+    {
+      "name": "ok"
+    },
+    {
+      "name": "failover",
+      "query": "scen=tcdown"
+    },
+    {
+      "name": "failover-fb",
+      "query": "scen=tcdown&kind=fallback"
+    },
+    {
+      "name": "pinned",
+      "query": "pin=alt"
+    },
+    {
+      "name": "pindown-hard",
+      "query": "scen=altdown&pin=alt"
+    },
+    {
+      "name": "pindown-soft",
+      "query": "scen=altdown&pin=alt&fix=soft"
+    },
+    {
+      "name": "pindown-soft-fb",
+      "query": "scen=altdown&pin=alt&fix=soft&kind=fallback"
+    },
+    {
+      "name": "bothdown",
+      "query": "scen=bothdown"
+    },
+    {
+      "name": "single",
+      "query": "scen=single"
+    },
+    {
+      "name": "testing",
+      "query": "scen=testing"
+    }
+  ],
+  "checks": [
+    {
+      "name": "每条链路的状态点在一条竖线上",
+      "type": "expr",
+      "js": "(() => { for (const r of document.querySelectorAll('[data-route]')) { const xs = [...r.querySelectorAll('.dot')].map(d => { const b = d.getBoundingClientRect(); return b.left + b.width / 2 }); if (Math.max(...xs) - Math.min(...xs) >= 0.5) return 'dots x: ' + xs.join(',') } return true })()"
+    },
+    {
+      "name": "相邻两颗点之间有一段连线，压在两点中间",
+      "type": "expr",
+      "js": "(() => { for (const r of document.querySelectorAll('[data-route]')) { const d = [...r.querySelectorAll('.dot')].map(e => e.getBoundingClientRect()); const rl = [...r.querySelectorAll('.rail')].map(e => e.getBoundingClientRect()); if (rl.length !== d.length - 1) return 'rails ' + rl.length; for (let i = 0; i < rl.length; i++) { const a = d[i], b = d[i + 1], s = rl[i]; const c = Math.abs((s.left + s.width / 2) - (a.left + a.width / 2)); if (c > 0.5 || s.top - a.bottom < 0 || b.top - s.bottom < 0) return 'rail ' + i + ' off' } } return true })()"
+    },
+    {
+      "name": "建议栏的链路是五站",
+      "type": "expr",
+      "js": "document.querySelectorAll('#homeNew .stop').length === 5 || 'stops ' + document.querySelectorAll('#homeNew .stop').length"
+    },
+    {
+      "name": "只有一条前置时没有「自动 / 固定」钮，否则连接页、节点页各一颗",
+      "type": "expr",
+      "js": "(() => { const single = new URLSearchParams(location.search).get('scen') === 'single'; const n = document.querySelectorAll('#homeNew .fchip, #nodesNew .fchip').length; return (single ? n === 0 : n === 2) || 'chips ' + n })()"
+    },
+    {
+      "name": "横幅只在前置断了时出",
+      "type": "expr",
+      "js": "(() => { const q = new URLSearchParams(location.search); const s = q.get('scen'), soft = q.get('fix') === 'soft'; const bad = s === 'bothdown' || (s === 'altdown' && q.get('pin') === 'alt' && !soft); const has = !!document.querySelector('#homeNew .ban'); return bad === has || 'banner ' + has })()"
+    },
+    {
+      "name": "弹层在手机框里",
+      "type": "inside",
+      "selector": "#sheetCol .sheet",
+      "within": "#sheetCol .phone",
+      "notStates": [
+        "single"
+      ]
+    },
+    {
+      "name": "弹层的每一行点得到（压在底栏和链路卡上面）",
+      "type": "expr",
+      "notStates": [
+        "single"
+      ],
+      "js": "(() => { let bad = null; for (const r of document.querySelectorAll('#sheetCol .sheet .row')) { r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); if (!r.contains(e)) { bad = 'covered by ' + (e && e.className); break } } window.scrollTo(0, 0); return bad || true })()"
+    },
+    {
+      "name": "底栏在手机框里",
+      "type": "inside",
+      "selector": "#homeNew .fnav",
+      "within": "#homeNew .phone"
+    },
+    {
+      "name": "体检三格等宽",
+      "type": "expr",
+      "js": "(() => { const w = [...document.querySelectorAll('#homeNew .stats .stat')].map(e => e.getBoundingClientRect().width); return Math.max(...w) - Math.min(...w) < 0.5 || w.join(',') })()"
+    }
+  ]
+}

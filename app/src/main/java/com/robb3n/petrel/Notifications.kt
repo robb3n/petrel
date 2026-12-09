@@ -38,12 +38,18 @@ object Notifications {
      * 体检有结论时（docs/spec/health-check.md）标题写摘要（「已连接 · 真实出口正常」「当前出口不通」），正文写出口与延迟，
      * 时间写那一轮测完的时刻，并多一个「复查」；连接中、待登录、仅 tailnet 照旧按 [title] / [body]。
      */
-    fun build(ctx: Context, s: CoreState, health: HealthData = HealthRepository.data.value, groups: List<ProxyGroupUi> = GroupsRepository.groups.value): Notification {
+    fun build(
+        ctx: Context,
+        s: CoreState,
+        health: HealthData = HealthRepository.data.value,
+        groups: List<ProxyGroupUi> = GroupsRepository.groups.value,
+        fronts: List<FrontGroupUi> = GroupsRepository.fronts.value,
+    ): Notification {
         val open = PendingIntent.getActivity(
             ctx, RequestCodes.NOTIFICATION_OPEN, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val applies = healthApplies(s)
-        val text = healthNotif(s, if (applies) healthVerdict(health, groups) else HealthVerdict.UNKNOWN, title(s), body(s))
+        val text = healthNotif(s, if (applies) healthVerdict(health, groups, fronts = fronts) else HealthVerdict.UNKNOWN, title(s), body(s))
         val b = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle(text.title)
