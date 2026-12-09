@@ -84,19 +84,29 @@ class StatusTextTest {
 
 class DelayTest {
     @Test fun bands() {
+        // 代理按 1000 / 2000 分档（2026-12-09 照 keystone）；tailnet 第一跳仍是 100 / 200（tsBand）
         assertEquals(Band.Idle, Delay(-1).band)
         assertEquals(Band.Bad, Delay(0).band)
         assertEquals(Band.Ok, Delay(1).band)
-        assertEquals(Band.Ok, Delay(99).band)
-        assertEquals(Band.Warn, Delay(100).band)
-        assertEquals(Band.Warn, Delay(199).band)
-        assertEquals(Band.Bad, Delay(200).band)
-        assertEquals(Band.Bad, Delay(1200).band)
+        assertEquals(Band.Ok, Delay(999).band)
+        assertEquals(Band.Warn, Delay(1000).band)
+        assertEquals(Band.Warn, Delay(1999).band)
+        assertEquals(Band.Bad, Delay(2000).band)
+        assertEquals(Band.Bad, Delay(5000).band)
+    }
+
+    @Test fun tsBandKeepsTailnetThresholds() {
+        assertEquals(Band.Idle, tsBand(-1))
+        assertEquals(Band.Bad, tsBand(0))
+        assertEquals(Band.Ok, tsBand(99))
+        assertEquals(Band.Warn, tsBand(100))
+        assertEquals(Band.Warn, tsBand(199))
+        assertEquals(Band.Bad, tsBand(200))
     }
 
     @Test fun text() {
         assertEquals("—", Delay(-1).text)
-        assertEquals("超时", Delay(0).text)
+        assertEquals("不通", Delay(0).text)
         assertEquals("96 ms", Delay(96).text)
         assertEquals("182 ms", Delay(182).text)
     }
@@ -104,15 +114,15 @@ class DelayTest {
     @Test fun readoutSplitsNumberAndUnit() {
         assertEquals(DelayReadout("182", "ms", timeout = false, ReadoutTone.Normal), Delay(182).readout)
         assertEquals("1" to "ms", Delay(1).readout.let { it.value to it.unit })
-        assertEquals("超时" to "", Delay(0).readout.let { it.value to it.unit })
+        assertEquals("不通" to "", Delay(0).readout.let { it.value to it.unit })
         assertEquals("—" to "", Delay(-1).readout.let { it.value to it.unit })
     }
 
     @Test fun readoutToneFollowsBand() {
-        // spec §2.6：只有 Bad 档（≥ 200 ms 与超时）用错误色，Ok / Warn 沿用 ink，未测 Idle
-        assertEquals(ReadoutTone.Normal, Delay(99).readout.tone)
-        assertEquals(ReadoutTone.Normal, Delay(199).readout.tone)
-        assertEquals(ReadoutTone.Bad, Delay(200).readout.tone)
+        // spec §2.6：只有 Bad 档（≥ 2000 ms 与不通）用错误色，Ok / Warn 沿用 ink，未测 Idle
+        assertEquals(ReadoutTone.Normal, Delay(999).readout.tone)
+        assertEquals(ReadoutTone.Normal, Delay(1999).readout.tone)
+        assertEquals(ReadoutTone.Bad, Delay(2000).readout.tone)
         assertEquals(ReadoutTone.Bad, Delay(0).readout.tone)
         assertEquals(ReadoutTone.Idle, Delay(-1).readout.tone)
     }
@@ -126,16 +136,24 @@ class DelayTest {
         assertTrue(Delay(250).readout.numeric)
     }
 
-    @Test fun testingShowsEllipsisInIdle() {
-        val testing = Delay(182).view(testing = true)
-        assertEquals("…", testing.text)
-        assertEquals(Band.Idle, testing.band)
-        assertEquals(DelayReadout("…", "", timeout = false, ReadoutTone.Idle), testing.readout)
+    @Test fun testingKeepsLastValueStale() {
+        // 测过的：留着上一轮的数、变淡，整轮测完一起换
+        val testing = Delay(1280).view(testing = true)
+        assertEquals("1280 ms", testing.text)
+        assertEquals(Band.Warn, testing.band)
+        assertTrue(testing.stale)
+
+        // 从没测过的：「…」
+        val never = Delay(-1).view(testing = true)
+        assertEquals("…", never.text)
+        assertEquals(Band.Idle, never.band)
+        assertEquals(DelayReadout("…", "", timeout = false, ReadoutTone.Idle), never.readout)
+        assertFalse(never.stale)
 
         val done = Delay(182).view(testing = false)
         assertEquals("182 ms", done.text)
-        assertEquals(Band.Warn, done.band)
-        assertEquals("182", done.readout.value)
+        assertEquals(Band.Ok, done.band)
+        assertFalse(done.stale)
     }
 }
 
@@ -195,8 +213,8 @@ class NodesTest {
         assertEquals("测速中", buildNodes(state(), emptyList(), testing = true).testLabel)
     }
 
-    @Test fun subtitleViaIsReversedChainWithoutSelf() {
-        assertEquals("经 tc-u-se-ss-front → ts", proxySubtitle(proxy("us", listOf("ts", "tc-u-se-ss-front", "us"))))
+    @Test fun subtitleViaFollowsChainWithoutSelf() {
+        assertEquals("经 ts → tc-u-se-ss-front", proxySubtitle(proxy("us", listOf("ts", "tc-u-se-ss-front", "us"))))
         assertEquals("经 ts", proxySubtitle(proxy("x", listOf("ts", "x"))))
     }
 
@@ -237,9 +255,9 @@ class NodesTest {
         assertTrue(ui.testing)
         assertEquals("手动选择 · 3 个节点", ui.groups[0].subtitle)
         val m = ui.groups[0].members
-        assertEquals("经 front → ts · 当前出站", m[0].subtitle)
+        assertEquals("经 ts → front · 当前出站", m[0].subtitle)
         assertTrue(m[0].selected)
-        assertEquals("经 front → ts", m[1].subtitle)
+        assertEquals("经 ts → front", m[1].subtitle)
         assertFalse(m[1].selected)
         assertNull(m[2].subtitle)
         assertEquals(
@@ -448,14 +466,14 @@ class HomeTest {
         assertEquals("boom", ui.error)
     }
 
-    @Test fun exitDelayShowsEllipsisWhileRefreshing() {
+    @Test fun exitDelayStaysDimmedWhileRefreshing() {
         val idle = buildHome(state(), cfg, ImportUi(), groups, st, HOST, zone = utc)
         assertEquals("182 ms", idle.exitView.text)
+        assertFalse(idle.exitView.stale)
         val refreshing = buildHome(state(), cfg, ImportUi(), groups, st, HOST, testing = true, zone = utc)
-        assertEquals("…", refreshing.exitView.text)
-        assertEquals(Band.Idle, refreshing.exitView.band)
-        assertEquals("…", refreshing.exitView.readout.value)
-        assertEquals(ReadoutTone.Idle, refreshing.exitView.readout.tone)
+        assertEquals("182 ms", refreshing.exitView.text)
+        assertEquals(Band.Ok, refreshing.exitView.band)
+        assertTrue(refreshing.exitView.stale)
     }
 
     @Test fun hostnameComesFromInput() {

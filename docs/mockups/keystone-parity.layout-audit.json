@@ -1,0 +1,48 @@
+{
+  "page": "keystone-parity.html",
+  "viewport": [1440, 1000],
+  "wait": 1500,
+  "icons": [".ms"],
+  "variants": {
+    "theme": ["", { "label": "深", "query": "theme=dark" }]
+  },
+  "states": [
+    { "name": "ok" },
+    { "name": "overseas", "query": "scen=overseas" },
+    { "name": "domestic", "query": "scen=domestic" },
+    { "name": "exitdown", "query": "scen=exitdown" },
+    { "name": "frontdown", "query": "scen=frontdown" },
+    { "name": "relay", "query": "scen=relay" },
+    { "name": "testing", "query": "scen=testing" },
+    { "name": "h-ok", "query": "route=h" },
+    { "name": "h-frontdown", "query": "scen=frontdown&route=h" },
+    { "name": "nodes-testing", "query": "test=1&scen=relay" },
+    { "name": "armed", "query": "arm=1" }
+  ],
+  "checks": [
+    {
+      "name": "竖排链路的状态点在一条竖线上",
+      "type": "expr",
+      "notStates": ["h-*"],
+      "js": "(() => { const xs = [...document.querySelectorAll('#homeNew .route .dot')].map(d => { const b = d.getBoundingClientRect(); return b.left + b.width / 2 }); return xs.length === 5 && Math.max(...xs) - Math.min(...xs) < 0.5 || 'dots x: ' + xs.join(',') })()"
+    },
+    {
+      "name": "横排链路的状态点在一条横线上",
+      "type": "expr",
+      "states": ["h-*"],
+      "js": "(() => { const ys = [...document.querySelectorAll('#homeNew .hroute .dot')].map(d => { const b = d.getBoundingClientRect(); return b.top + b.height / 2 }); return ys.length === 5 && Math.max(...ys) - Math.min(...ys) < 0.5 || 'dots y: ' + ys.join(',') })()"
+    },
+    {
+      "name": "每两颗相邻的点之间有一段连线，连线压在两点中间",
+      "type": "expr",
+      "js": "(() => { const r = document.querySelector('#homeNew [data-route]'); const d = [...r.querySelectorAll('.dot')].map(e => e.getBoundingClientRect()); const rl = [...r.querySelectorAll('.rail')].map(e => e.getBoundingClientRect()); if (rl.length !== d.length - 1) return 'rails ' + rl.length; const v = r.classList.contains('route'); for (let i = 0; i < rl.length; i++) { const a = d[i], b = d[i + 1], s = rl[i]; const c = v ? Math.abs((s.left + s.width / 2) - (a.left + a.width / 2)) : Math.abs((s.top + s.height / 2) - (a.top + a.height / 2)); const lo = v ? s.top - a.bottom : s.left - a.right; const hi = v ? b.top - s.bottom : b.left - s.right; if (c > 0.5 || lo < 0 || hi < 0) return 'rail ' + i + ' off: c=' + c + ' gaps ' + lo + '/' + hi } return true })()"
+    },
+    {
+      "name": "横幅只在红灯时出",
+      "type": "expr",
+      "js": "(() => { const bad = ['overseas','domestic','exitdown','frontdown'].includes(new URLSearchParams(location.search).get('scen')); const has = !!document.querySelector('#homeNew .ban'); return bad === has || 'banner ' + has })()"
+    },
+    { "name": "底栏在手机框里", "type": "inside", "selector": "#homeNew .fnav", "within": "#homeNew .phone" },
+    { "name": "体检三格等宽", "type": "expr", "js": "(() => { const w = [...document.querySelectorAll('#homeNew .stats .stat')].map(e => e.getBoundingClientRect().width); return Math.max(...w) - Math.min(...w) < 0.5 || w.join(',') })()" }
+  ]
+}

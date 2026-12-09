@@ -560,14 +560,21 @@ func ProbeSelected(force bool) error {
 	return nil
 }
 
-// Refresh 是首页的刷新：预热 tailnet 第一跳，再测所有组的延迟（同 TestGroupDelay("")），阻塞到测完。
+// Refresh 是首页的刷新：预热 tailnet 第一跳，再测所有组的延迟（同 TestGroupDelay("")），阻塞到测完；
+// 之后在后台强制跑一轮链路体检（不等它：界面上体检有自己的「体检中」）。
 // tailnet 节点列表由 Kotlin 侧随后重新拉。VPN 未运行时返回错误。
 func Refresh() error {
 	if !running() {
 		return errors.New("not running")
 	}
 	warmTailnetHops()
-	return TestGroupDelay("")
+	err := TestGroupDelay("")
+	go func() {
+		if err := CheckHealth(true); err != nil {
+			logf("warn", "health check after refresh: %v", err)
+		}
+	}()
+	return err
 }
 
 // testRun 是某个组的一轮测速；done 在测完（不论成败）时关闭。

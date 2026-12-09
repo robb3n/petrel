@@ -10,6 +10,11 @@ import android.service.quicksettings.TileService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import com.robb3n.petrel.ui.model.HealthVerdict
+import com.robb3n.petrel.ui.model.healthApplies
+import com.robb3n.petrel.ui.model.healthVerdict
+import com.robb3n.petrel.ui.model.tileSubtitle
 import kotlinx.coroutines.launch
 
 /**
@@ -24,7 +29,10 @@ class PetrelTileService : TileService() {
     // 面板展开期间磁贴一直在监听，requestListeningState 不会再触发 onStartListening，所以监听期间直接订阅状态
     override fun onStartListening() {
         watch?.cancel()
-        watch = scope.launch { CoreBridge.state.collect { refresh() } }
+        // 副标题跟着链路体检走（出口延迟、偏慢、哪里不通）：三路任何一路变了都刷新
+        watch = scope.launch {
+            combine(CoreBridge.state, HealthRepository.data, GroupsRepository.groups) { _, _, _ -> }.collect { refresh() }
+        }
     }
 
     override fun onStopListening() {
@@ -76,12 +84,8 @@ class PetrelTileService : TileService() {
         // 显式设图标：只靠 manifest 的 android:icon 时，SystemUI（至少 ColorOS）覆盖安装后仍沿用缓存的旧图标
         tile.icon = Icon.createWithResource(this, R.drawable.ic_tile)
         tile.state = if (s.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = when {
-            s.vpn == "starting" -> "连接中"
-            s.running && s.mode != ConnMode.Proxy && s.tailnet == TAILNET_NEEDS_LOGIN -> "待登录"
-            s.running -> "已连接"
-            else -> "未连接"
-        }
+        val groups = GroupsRepository.groups.value
+        tile.subtitle = tileSubtitle(s, if (healthApplies(s)) healthVerdict(HealthRepository.data.value, groups) else HealthVerdict.UNKNOWN)
         tile.updateTile()
     }
 }

@@ -7,7 +7,9 @@ import com.robb3n.petrel.CurrentExitIp
 import com.robb3n.petrel.ExitIpInfo
 import com.robb3n.petrel.ExitIpPlace
 import com.robb3n.petrel.GeoIpStatus
+import com.robb3n.petrel.HealthData
 import com.robb3n.petrel.ImportUi
+import com.robb3n.petrel.NetKind
 import com.robb3n.petrel.PeerPath
 import com.robb3n.petrel.ProxyGroupUi
 import com.robb3n.petrel.ProxyUi
@@ -15,6 +17,7 @@ import com.robb3n.petrel.TAILNET_NEEDS_LOGIN
 import com.robb3n.petrel.TAILNET_RUNNING
 import com.robb3n.petrel.TailnetPeerUi
 import com.robb3n.petrel.TailnetStatusUi
+import com.robb3n.petrel.Traffic
 import com.robb3n.petrel.UiTone
 import com.robb3n.petrel.TS_NODE
 import com.robb3n.petrel.exitLeaf
@@ -103,9 +106,9 @@ internal fun exitIpUi(status: ConnStatus, current: CurrentExitIp?): ExitIpUi? = 
 internal const val EXIT_BLOCKED_HINT = "当前出口要经过 tailnet，换一个不经过的出口"
 internal const val EXIT_FAILED_HINT = "点右上角刷新重试"
 
-/** 成员的副标题：「经 a → b」是 chain 去掉自己后倒序；只有自己时 DIRECT 写「直连」，其它不显示。 */
+/** 成员的副标题：「经 ts → front」是 chain 去掉自己，顺着走向（同连接页的链路）；只有自己时 DIRECT 写「直连」，其它不显示。 */
 fun proxySubtitle(p: ProxyUi): String? {
-    val via = p.chain.dropLast(1).asReversed()
+    val via = p.chain.dropLast(1)
     return when {
         via.isNotEmpty() -> "经 " + via.joinToString(" → ")
         p.name == "DIRECT" -> "直连"
@@ -277,6 +280,10 @@ fun buildHome(
     exitIp: CurrentExitIp? = null,
     place: ExitIpPlace = ExitIpPlace.Card,
     hideRecents: Boolean = false,
+    health: HealthData = HealthData.EMPTY,
+    traffic: Traffic? = null,
+    net: NetKind? = null,
+    now: Long = 0,
 ): HomeUi {
     val mode = s.mode ?: prefMode
     val first = groups.firstOrNull()
@@ -290,14 +297,33 @@ fun buildHome(
     val summary = if (s.running && mode.tailnetOn && s.tailnet == TAILNET_RUNNING && tailnet != null) tailnetSummary(s, tailnet) else null
     val row = tailnetRow(status, summary, s.tailnetIPs.firstIPv4(), hostname, mode)
     val exitView = if (exitBlocked) UNAVAILABLE_DELAY else exitDelay.view(testing)
+    // 链路体检（docs/spec/health-check.md）：开了代理才有；结论只在「已连接」时接管标签、副文字与横幅
+    val applies = healthApplies(s) && (status == ConnStatus.Connected || status == ConnStatus.ExitNeedsTailnet)
+    val verdict = if (applies) healthVerdict(health, groups, exitDelay.ms) else HealthVerdict.UNKNOWN
+    val judged = applies && status == ConnStatus.Connected
+    val (tagText, tagTone) = if (judged) verdict.level.tag() else status.tagLabel to status.tone
+    val proxyStats = mode.proxyOn && status != ConnStatus.NoConfig
     return HomeUi(
         status = status,
+        tag = tagText to tagTone,
+        tagDot = judged || tagTone == StatusTone.Live,
         error = s.error,
         chain = chain,
         exitDelay = exitDelay,
         mode = mode,
-        statusSub = status.sub(OFF_HINT, mode),
-        stats = if (status == ConnStatus.NoConfig) emptyList() else homeStats(mode, exitView, summary, if (showChain) first else null, s.running),
+        statusSub = if (judged) healthSummary(verdict, mode, health.checking || health.at == 0L) else status.sub(OFF_HINT, mode),
+        stats = if (status == ConnStatus.NoConfig || proxyStats) emptyList() else homeStats(mode, exitView, summary, if (showChain) first else null, s.running),
+        // 代理线路那一格：出口经没开的 tailnet（仅代理）时就是不通
+        cells = if (proxyStats) checkCells(health, if (!applies) -1 else if (exitBlocked) 0 else exitDelay.ms, applies) else emptyList(),
+        healthCaption = if (applies) healthCaption(health, now) else null,
+        banner = if (judged) healthBanner(verdict) else null,
+        hint = if (applies && chain.isNotEmpty()) relayHint(health) else null,
+        route = if (chain.isEmpty()) emptyList() else routeStops(
+            chain, if (applies) health else HealthData.EMPTY, verdict, exitDelay, first?.name.orEmpty(),
+            hostname.removeSuffix("-petrel"), net, applies,
+        ),
+        traffic = if (chain.isEmpty()) null else trafficUi(traffic),
+        disconnectHint = disconnectHint(mode),
         exitIp = exitIpUi(status, exitIp),
         exitIpPlace = if (place == ExitIpPlace.Chain && chain.isEmpty()) ExitIpPlace.Card else place,
         exitIpDirect = mode == ConnMode.Tailnet,
@@ -334,8 +360,10 @@ fun buildNodes(
     testing: Boolean,
     ipCache: Map<String, ExitIpInfo> = emptyMap(),
     filling: Boolean = false,
+    health: HealthData = HealthData.EMPTY,
 ): NodesUi {
     val tailnetOn = s.mode != ConnMode.Proxy
+    val hop = health.tailnet?.takeIf { tailnetOn }
     return NodesUi(
         running = s.running,
         testing = testing,
@@ -364,17 +392,28 @@ fun buildNodes(
         baseNodes = baseNodes(groups).map { name ->
             val isTs = name == TS_NODE
             val relays = groups.flatMap { g -> g.proxies.flatMap { it.relays } }.toSet()
+            val front = health.fronts.firstOrNull { it.name == name }
             BaseNode(
                 name = name,
                 isTs = isTs,
                 caption = when {
                     isTs && !tailnetOn -> TS_CAPTION_DISABLED
+                    isTs && hop != null -> "tailnet 第一跳 · 到 ${hop.peer}" + (hopPathText(hop)?.let { " $it" } ?: "")
                     isTs -> TS_CAPTION_DETAILED
                     name in relays -> RELAY_CAPTION
                     else -> "代理前置 · 不在任何 select 组里"
                 },
                 status = if (isTs) tsStatus(s.tailnet, tailnetOn) else null,
                 disabled = isTs && !tailnetOn,
+                // 底座的读数来自链路体检（「测延迟」不测它们）：体检复查中变淡
+                badge = when {
+                    isTs && hop != null -> {
+                        val ms = if (hop.check.ok) hop.check.ms else 0
+                        DelayView(Delay(ms).text, tsBand(ms), Delay(ms).readout, stale = health.checking)
+                    }
+                    front != null -> Delay(if (front.ok) front.ms else 0).view(health.checking)
+                    else -> null
+                },
             )
         },
     )

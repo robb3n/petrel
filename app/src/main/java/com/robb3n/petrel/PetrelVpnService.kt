@@ -18,6 +18,7 @@ import androidx.core.app.ServiceCompat
 import com.robb3n.petrel.core.ptcore.Ptcore
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.Executors
@@ -51,7 +52,9 @@ class PetrelVpnService : VpnService() {
         // 状态变化时刷新常驻通知
         scope.launch {
             // 只为进行中的状态发通知：stopped 状态没有对应的文案，晚到的一次 update 还会把刚撤掉的通知又发出来
-            CoreBridge.state.collect { s -> if (s.active) Notifications.update(this@PetrelVpnService, s) }
+            // 标题、正文跟着链路体检走：体检结果、出口延迟（groups）变了也要刷新
+            combine(CoreBridge.state, HealthRepository.data, GroupsRepository.groups) { s, _, _ -> s }
+                .collect { s -> if (s.active) Notifications.update(this@PetrelVpnService, s) }
         }
     }
 
@@ -61,6 +64,11 @@ class PetrelVpnService : VpnService() {
             copyLoginUrl(this)
             // 通知可能是残留的：服务本来没在跑时，这次调用不该把它留下来
             if (!active()) stopSelf(startId)
+            return stickyIfActive()
+        }
+        if (intent?.action == ACTION_RECHECK) {
+            // 通知上的「复查」：后台强制体检一轮。不进 worker：一轮要几秒，不能挡住排在后面的停止
+            if (running) HealthRepository.check(force = true) else if (!active()) stopSelf(startId)
             return stickyIfActive()
         }
         if (intent?.action == ACTION_STOP) {
@@ -182,6 +190,7 @@ class PetrelVpnService : VpnService() {
         unregisterNetworkCallback()
         Ptcore.stop()
         running = false
+        UnderlyingNet.clear()
     }
 
     /**
@@ -235,8 +244,14 @@ class PetrelVpnService : VpnService() {
         val cm = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = changed("available $network")
-            override fun onLost(network: Network) = changed("lost $network")
+            override fun onLost(network: Network) {
+                UnderlyingNet.clear()
+                changed("lost $network")
+            }
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = changed("link $network")
+
+            // 只记网络种类（链路「本机」那一站）：信号强度变化也会回调，不当成切网
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = UnderlyingNet.update(caps)
             private fun changed(why: String) {
                 PLog.i("underlying network $why")
                 // 不在系统的回调线程里同步调 Go：内核一旦卡住，会堵死整个进程的网络回调
@@ -283,6 +298,7 @@ class PetrelVpnService : VpnService() {
         const val ACTION_STOP = "com.robb3n.petrel.STOP"
         const val ACTION_RESTART = "com.robb3n.petrel.RESTART"
         const val ACTION_COPY_LOGIN = "com.robb3n.petrel.COPY_LOGIN"
+        const val ACTION_RECHECK = "com.robb3n.petrel.RECHECK"
 
         /**
          * 所有 Go 调用的串行出口。进程级共用而不是每个服务实例一个：服务停止后马上再启动会新建实例，

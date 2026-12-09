@@ -34,6 +34,8 @@ data class CoreState(
     val groupsRev: Int = 0,
     /** 内核本次启动用的连接模式；停止时为 null（设置里的当前值见 [ConnPrefs.mode]）。 */
     val mode: ConnMode? = null,
+    /** 链路体检每开始一轮、测完一轮各加 1，据此重新拉 Health()。 */
+    val healthRev: Int = 0,
 ) {
     val running get() = vpn == "running"
     val active get() = vpn == "running" || vpn == "starting"
@@ -59,6 +61,7 @@ data class CoreState(
                 exit = o.optString("exit"),
                 groupsRev = o.optInt("groupsRev"),
                 mode = ConnMode.fromKey(o.optString("mode")),
+                healthRev = o.optInt("healthRev"),
             )
         }.getOrElse {
             // 不记原文与异常信息：里面有完整登录链接，JSONException 的信息也会引用原文

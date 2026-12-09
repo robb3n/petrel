@@ -1,0 +1,705 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Petrel · 对照 keystone 代理弹层</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500&family=Rubik:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400..600,0..1,0&display=block">
+<style>
+/* ── 页面外壳（不是 App 的一部分） ── */
+:root{--pg:#DCD3C4;--pgTx:#2A2217;--pgTx2:#776A54;--pgCard:#EBE3D6;--pgLine:#CBBFAC;--pgOn:#2A2217;--pgOnTx:#FFF6E0}
+body.dark{--pg:#0E0D0A;--pgTx:#EDE4D6;--pgTx2:#A3977F;--pgCard:#1D1A14;--pgLine:#2E281F;--pgOn:#EDE4D6;--pgOnTx:#14120E}
+body{margin:0;background:var(--pg);color:var(--pgTx);font:14px/1.6 "Rubik","Noto Sans SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.page{max-width:1320px;margin:0 auto;padding:36px 40px 90px}
+.eyebrow{font:500 11px/1.4 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.12em;color:var(--pgTx2)}
+h1{font:700 26px/1.3 "Rubik","Noto Sans SC",sans-serif;margin:10px 0 10px}
+.intro{max-width:860px;color:var(--pgTx2);margin:0}
+.intro code,.note code,td code{font:500 12px "JetBrains Mono",monospace;background:var(--pgCard);padding:1px 5px;border-radius:5px;color:var(--pgTx)}
+h2{font:700 19px/1.35 "Rubik","Noto Sans SC",sans-serif;margin:46px 0 6px}
+.h2sub{color:var(--pgTx2);margin:0 0 18px;max-width:900px}
+table.cmp{border-collapse:collapse;width:100%;font-size:13px;line-height:1.55}
+table.cmp th{text-align:left;font-weight:600;color:var(--pgTx2);font-size:12px;padding:8px 10px;border-bottom:1px solid var(--pgLine)}
+table.cmp td{padding:9px 10px;border-bottom:1px solid var(--pgLine);vertical-align:top}
+table.cmp td:first-child{color:var(--pgTx2);font-variant-numeric:tabular-nums;width:22px}
+.verdict{display:inline-block;font:500 11.5px/1 "Rubik","Noto Sans SC",sans-serif;padding:5px 8px;border-radius:999px;white-space:nowrap;text-box:trim-both cap alphabetic}
+.v-do{background:#CCEAC6;color:#1F3B22}.v-no{background:#E2D8C8;color:#6E624C}.v-ask{background:#F6DE96;color:#2A1800}
+body.dark .v-no{background:#2B261E;color:#A3977F}
+.ctl{position:sticky;top:0;z-index:30;background:var(--pg);padding:12px 0 10px;margin-top:26px;border-bottom:1px solid var(--pgLine);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.grp{display:inline-flex;align-items:center;gap:8px}
+.grp>span{font-size:12px;color:var(--pgTx2)}
+.seg{display:inline-flex;background:var(--pgCard);border-radius:999px;padding:3px;gap:2px}
+.seg button{border:0;background:none;font:500 12px/1 "Rubik","Noto Sans SC",sans-serif;padding:7px 11px;border-radius:999px;color:var(--pgTx);cursor:pointer;text-box:trim-both cap alphabetic}
+.seg button.on{background:var(--pgOn);color:var(--pgOnTx)}
+.cols{display:flex;gap:30px;align-items:flex-start;flex-wrap:wrap}
+.col{width:390px;flex:none}
+.col h4{font:600 13.5px/1.4 "Rubik","Noto Sans SC",sans-serif;margin:0}
+.col .cn{font-size:11.5px;line-height:1.5;color:var(--pgTx2);margin:2px 0 12px;min-height:34px}
+.frame{border-radius:36px;overflow:hidden;box-shadow:0 30px 60px -30px rgba(40,28,10,.5),0 0 0 1px rgba(40,28,10,.14)}
+.ksimg{display:block;width:384px;border-radius:26px;box-shadow:0 24px 50px -28px rgba(40,28,10,.5),0 0 0 1px rgba(40,28,10,.12)}
+.ksmiss{width:384px;padding:40px 24px;border-radius:26px;background:var(--pgCard);color:var(--pgTx2);font-size:12.5px;line-height:1.6}
+.note{max-width:900px;margin:22px 0 0;padding-left:20px;font-size:13px;line-height:1.7}
+.note li{margin:3px 0}
+.note b{font-weight:600}
+ol.ask{max-width:900px;padding-left:22px;font-size:13.5px;line-height:1.7}
+ol.ask li{margin:10px 0}
+ol.ask .rec{display:block;color:var(--pgTx2);font-size:12.5px}
+ul.plain{max-width:900px;padding-left:20px;font-size:13px;line-height:1.7}
+
+/* ── Petrel Shoal：token 抄 docs/spec/assets/ui-skins/src/Main.dc.html ── */
+.phone{--wall:#E9E1D3;--sf:#FEF6EE;--sf2:#F6ECDF;--sf3:#ECE0CF;--tx:#2A2217;--tx2:#8A7C65;--hair:#EADFCF;--em:#B1A48E;--ol:#705A0F;--onol:#FFF6E0;--gold:#D4B35B;--butter:#F6DE96;--butterInk:#2A1800;--brown:#665A42;--brownInk:#F2E6CF;--sage:#4E604E;--sageInk:#DCEADA;--mint:#CCEAC6;--mintInk:#1F3B22;--red:#B4181E;--redInk:#FFF1EC;--pink:#F4C9C4;--pinkInk:#6B0F12;--knob:#B7AA95;--heroA:#705A0F;--heroB:#8F7420;--heroC:#C9A64C;--s0:#705A0F;--s2:#8A6A12;--s3:#4E604E;--okDot:#4F9A5B;--okRail:#A9C4A6;--warnDot:#C9A64C;--shIsle:0 16px 32px -18px rgba(70,48,18,.40),0 2px 6px rgba(70,48,18,.10),0 0 0 .5px rgba(70,48,18,.08);--shPill:0 2px 3px -1px rgba(70,48,18,.38),0 0 0 .5px rgba(70,48,18,.07);--ui:"Rubik","Noto Sans SC","PingFang SC",system-ui,sans-serif;--disp:"Oswald","Rubik","Noto Sans SC",sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;width:390px;min-height:844px;position:relative;background:var(--wall);color:var(--tx);font-family:var(--ui);font-size:14px;line-height:1.35;padding-bottom:96px;box-sizing:border-box}
+.phone.sub{padding-bottom:24px}
+.phone[data-theme="dark"]{--wall:#14120E;--sf:#221E18;--sf2:#2B261E;--sf3:#383126;--tx:#EDE4D6;--tx2:#A3977F;--hair:#302A21;--em:#7C715F;--ol:#D4B35B;--onol:#2A1800;--butter:#4A3E1E;--butterInk:#F6DE96;--brown:#6B5E45;--brownInk:#F2E6CF;--sage:#4E604E;--sageInk:#DCEADA;--mint:#2C4230;--mintInk:#CCEAC6;--red:#E0787C;--redInk:#FFF1EC;--pink:#4A2422;--pinkInk:#F4C9C4;--knob:#7C715F;--heroA:#3B300F;--heroB:#5E4E14;--heroC:#8F7420;--s0:#D4B35B;--s2:#C9B48A;--s3:#9DBB9D;--okDot:#6DB077;--okRail:#3F5A42;--warnDot:#D4B35B;--shIsle:0 16px 32px -18px rgba(0,0,0,.75),0 0 0 .5px rgba(255,240,210,.07);--shPill:0 2px 4px -1px rgba(0,0,0,.6),0 0 0 .5px rgba(255,240,210,.07)}
+.phone *{box-sizing:border-box}
+.ms{font-family:"Material Symbols Rounded";font-weight:normal;font-style:normal;font-size:20px;line-height:1;letter-spacing:normal;text-transform:none;display:inline-block;white-space:nowrap;direction:ltr;font-feature-settings:"liga";font-variation-settings:"FILL" 0,"wght" 500;user-select:none;flex:none}
+.ms.f{font-variation-settings:"FILL" 1,"wght" 500}
+.appbar{height:56px;display:flex;align-items:center;gap:8px;padding:0 8px 0 18px}
+.appbar h1{margin:0;font:600 20px/1.2 var(--ui);letter-spacing:.01em}
+.appbar .back{margin-left:-10px}
+.sp{flex:1}
+.ib{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--tx2);flex:none}
+.ib .ms{font-size:22px}
+.ib.dim{opacity:.45}
+.body{padding:4px 12px 0}
+.tag{display:inline-block;font:500 10.5px/1 var(--ui);padding:6px 7px;border-radius:999px;background:var(--sf2);color:var(--tx2);flex:none;white-space:nowrap;text-box:trim-both cap alphabetic}
+.tag.live{background:var(--mint);color:var(--mintInk)}
+.tag.warn{background:var(--butter);color:var(--butterInk)}
+.tag.bad{background:var(--pink);color:var(--pinkInk)}
+.tag.live::before,.tag.warn::before,.tag.bad::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px;vertical-align:1px}
+.tag.live::before{background:var(--okDot)}.tag.warn::before{background:var(--warnDot)}.tag.bad::before{background:var(--red)}
+.lat{display:inline-block;font:500 12px/1 var(--ui);font-variant-numeric:tabular-nums;padding:6px 8px;border-radius:999px;flex:none;white-space:nowrap;text-box:trim-both cap alphabetic}
+.lat.ok{background:var(--mint);color:var(--mintInk)}.lat.warn{background:var(--butter);color:var(--butterInk)}.lat.bad{background:var(--pink);color:var(--pinkInk)}.lat.idle{background:var(--sf3);color:var(--tx2)}
+.lat.stale{opacity:.5}
+.foot{margin:10px 6px 0;font-size:11.5px;line-height:1.5;color:var(--tx2)}
+.mini{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 10px 0 8px;border-radius:999px;background:var(--sf2);font:500 12px/1 var(--ui);color:var(--tx);flex:none;white-space:nowrap}
+.mini .ms{font-size:16px}
+.mini.end{padding:0 6px 0 10px}
+.mini.onwall{background:var(--sf);box-shadow:var(--shPill);height:32px;padding:0 12px 0 10px;font-size:12.5px}
+/* 图标比「复查」「测速中」低 1px（1x）/ 0.5px（2x），上挪 1px */
+.mini.onwall .ms{font-size:17px;margin-top:-2px}
+.sw{width:42px;height:24px;border-radius:999px;background:var(--sf3);position:relative;flex:none;cursor:pointer}
+.sw i{position:absolute;top:4px;left:4px;width:16px;height:16px;border-radius:50%;background:var(--knob);transition:transform .22s cubic-bezier(.3,.9,.3,1)}
+.sw.on i{transform:translateX(18px)}
+.tile{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none}
+.tile .ms{font-size:20px}
+.t-ol{background:var(--ol);color:var(--onol)}.t-butter{background:var(--butter);color:var(--butterInk)}.t-mint{background:var(--mint);color:var(--mintInk)}.t-sage{background:var(--sage);color:var(--sageInk)}.t-brown{background:var(--brown);color:var(--brownInk)}
+.isle{background:var(--sf);border-radius:24px;padding:14px;box-shadow:var(--shIsle);margin-bottom:12px}
+.isle.tight{padding:6px}
+.ph{display:flex;align-items:center;gap:10px}
+.ph>div{flex:1;min-width:0}
+.ph h3{margin:0;font:600 15px/1.25 var(--ui)}
+.ph p{margin:2px 0 0;font-size:12px;color:var(--tx2);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card{background:var(--sf2);border-radius:16px;padding:6px;margin-top:12px}
+.list{display:flex;flex-direction:column;gap:2px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;width:100%}
+.row>.ms{font-size:19px;color:var(--tx2)}
+.row .g{flex:1;min-width:0}
+.row b{display:block;font-weight:500;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small{display:block;color:var(--tx2);font-size:11.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small.wrap{white-space:normal}
+.row .end{font-size:12.5px;color:var(--tx2);flex:none;display:flex;align-items:center;gap:1px;font-variant-numeric:tabular-nums}
+/* 箭头比「5 / 6 在线」低 1.22px（1x）/ 0.72px（2x），在居中的盒子里上挪 1px */
+.row .end .ms{font-size:18px;margin-top:-2px}
+.row.sel{background:var(--butter)}
+.row.sel>.ms,.row.sel b{color:var(--butterInk)}
+.row.sel small{color:var(--butterInk);opacity:.78}
+.row.off b{color:var(--tx2)}
+.lbl{font:600 11px/1 var(--ui);letter-spacing:.08em;color:var(--tx2);margin:16px 6px 8px;display:flex;align-items:baseline;gap:6px}
+.lbl em{font-style:normal;font-weight:500;letter-spacing:.02em;color:var(--em);font-family:var(--mono);font-size:10.5px}
+.ipline{display:flex;align-items:center;gap:6px;margin-top:5px}
+.cc{display:inline-block;font:500 10.5px/1 var(--disp);letter-spacing:.06em;min-width:22px;text-align:center;padding:4px 4px;border-radius:5px;background:var(--sf3);color:var(--tx);text-box:trim-both cap alphabetic;flex:none}
+.row.sel .cc{background:var(--ol);color:var(--onol)}
+.cc.muted{background:none;box-shadow:inset 0 0 0 1px var(--sf3);color:var(--em)}
+.ipt{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ipt.muted{color:var(--em)}
+.row.sel .ipt{color:var(--butterInk)}
+.kind{display:inline-block;font:500 10px/1 var(--ui);padding:4px 5px;border-radius:999px;background:var(--sf3);color:var(--tx2);flex:none;text-box:trim-both cap alphabetic}
+.row.sel .kind{background:rgba(42,24,0,.1);color:var(--butterInk)}
+.fnav{position:absolute;left:12px;right:12px;bottom:16px;height:56px;background:var(--sf);border-radius:999px;box-shadow:var(--shIsle);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px;z-index:5}
+.fnav a{border-radius:999px;display:flex;align-items:center;justify-content:center;gap:6px;font:500 13px/1 var(--ui);color:var(--tx2)}
+/* 图标比「连接」低 0.41px（1x）/ 0.91px（2x），上挪半个像素（2x 下是一个设备像素） */
+.fnav a .ms{font-size:21px;margin-top:-1px}
+.fnav a.on{background:var(--ol);color:var(--onol)}
+.fnav a.on .ms{font-variation-settings:"FILL" 1,"wght" 500}
+
+/* 状态卡（现在） */
+.hero{border-radius:24px;padding:18px 16px 14px;margin-bottom:12px;color:#FFF6E0;background:linear-gradient(135deg,var(--heroA) 0%,var(--heroB) 55%,var(--heroC) 100%);box-shadow:var(--shIsle)}
+.htop{display:flex;align-items:flex-start;gap:12px}
+.htop>div{flex:1;min-width:0}
+.gret{font:600 22px/1.25 var(--ui)}
+.hero .sub{font-size:12px;line-height:1.45;opacity:.85;margin-top:4px}
+.hero .sub.armed{opacity:1;font-weight:500}
+.hero .sw{margin-top:2px;background:rgba(255,246,224,.24)}
+.hero .sw i{background:rgba(255,246,224,.75)}
+.hero .sw.on{background:#FFF6E0}
+.hero .sw.on i{background:#705A0F}
+.hero .sw.on.armed{background:#F4C9C4}
+.hero .sw.on.armed i{background:#6B0F12}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.stat{background:var(--sf);border-radius:14px;padding:8px 10px 7px;color:var(--tx)}
+.stat .v{font:500 22px/25px var(--disp);letter-spacing:.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat .v small{font:500 12px var(--ui);color:var(--tx2);margin-left:3px;letter-spacing:0}
+.stat .k{font-size:10.5px;line-height:1.35;color:var(--tx2);margin-top:2px}
+.stat.s0 .v{color:var(--s0)}.stat.s2 .v{color:var(--s2)}.stat.s3 .v{color:var(--s3)}
+.stat .v.zh{font:600 17px/25px var(--ui)}
+/* 状态卡（建议）：三格换成体检三轴 */
+.stat.bad{background:var(--pink)}
+.stat.bad .v,.stat.bad .k{color:var(--pinkInk)}
+.stat .k.ax{display:flex;align-items:center;gap:3px}
+/* 勾比「国内访问」低 1.06px（1x）/ 0.57px（2x），上挪 1px */
+.stat .k.ax .ms{font-size:13px;margin-top:-2px}
+.stat.ok .k.ax .ms{color:var(--okDot)}
+.stat.wait .v{color:var(--tx2)}
+.stat.wait .k.ax .ms{color:var(--em)}
+.hcap{display:flex;align-items:baseline;justify-content:space-between;margin-top:10px;font-size:11.5px;line-height:16px;color:rgba(255,246,224,.82)}
+.hcap .more{color:#FFF6E0;font-weight:500;display:inline-flex;align-items:center}
+.hcap .more .ms{font-size:16px;margin-right:-4px}
+
+/* 出口 IP 卡（现在、建议都一样，缺省摆法「独立卡片」） */
+.ipr{display:flex;align-items:center;gap:10px}
+.ipr .g{flex:1;min-width:0}
+.ipv{font:500 22px/24.2px var(--disp);letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.ipl{font-size:12px;line-height:16.8px;color:var(--tx2);margin-top:2px}
+.kv{display:flex;align-items:baseline;padding:7px 10px;font-size:12.5px;line-height:1.35}
+.kv span{color:var(--tx2);flex:none}
+.kv b{margin-left:auto;font-weight:500;padding-left:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 现在的「当前链路」 */
+.chain{margin-top:12px;display:flex;flex-direction:column;gap:2px;background:var(--sf2);border-radius:16px;padding:6px}
+.hop{position:relative;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px}
+.hop>.ms{font-size:19px;color:var(--tx2)}
+.hop:not(:last-child)::after{content:"";position:absolute;left:18.5px;top:37px;bottom:-14px;width:2px;border-radius:1px;background:var(--sf3);z-index:1}
+.hop .g{flex:1;min-width:0}
+.hop b{display:block;font-weight:500;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hop small{display:block;color:var(--tx2);font-size:11.5px;margin-top:1px}
+.hop.sel{background:var(--butter)}
+.hop.sel>.ms,.hop.sel b{color:var(--butterInk)}
+
+/* 横幅（建议） */
+.ban{background:var(--pink);color:var(--pinkInk);border-radius:20px;padding:12px 14px 14px 12px;margin-bottom:12px;display:flex;gap:10px;align-items:flex-start;box-shadow:var(--shIsle)}
+.ban>.ms{font-size:20px;margin-top:0}
+.ban .g{flex:1;min-width:0}
+.ban b{display:block;font:600 14px/20px var(--ui)}
+.ban p{margin:2px 0 0;font-size:12px;line-height:1.5;opacity:.9}
+.ban .act{display:inline-block;margin-top:10px;font:500 12.5px/1 var(--ui);padding:8px 12px;border-radius:999px;background:var(--pinkInk);color:var(--pink);text-box:trim-both cap alphabetic}
+
+/* 出口路径（建议）：本机 → ts → 前置 → 出口 → 外网，每站一颗状态点 */
+.route{position:relative;isolation:isolate;margin-top:12px;background:var(--sf2);border-radius:16px;padding:6px;display:flex;flex-direction:column;gap:2px}
+.stop{position:relative;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px}
+.stop .dot{position:relative;z-index:3;width:11px;height:11px;border-radius:50%;flex:none;margin:0 4px;box-shadow:0 0 0 3px var(--sf2)}
+.stop.sel{background:var(--butter)}
+.stop.sel .dot{box-shadow:0 0 0 3px var(--butter)}
+.dot{background:var(--knob)}.dot.ok{background:var(--okDot)}.dot.bad{background:var(--red)}.dot.warn{background:var(--warnDot)}
+.stop .g{flex:1;min-width:0}
+.stop b{display:block;font-weight:500;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stop.sel b{color:var(--butterInk)}
+.stop small{display:block;color:var(--tx2);font-size:11.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stop.sel small{color:var(--butterInk);opacity:.78}
+.stop small.bad{color:var(--red);opacity:1}
+.stop small.warn{color:var(--s2);opacity:1}
+.rail{position:absolute;z-index:2;border-radius:1px;pointer-events:none}
+.rail.ok{background:var(--okRail)}.rail.un{background:var(--sf3)}.rail.warn{background:var(--warnDot)}
+.rail.bad.v{background:repeating-linear-gradient(to bottom,var(--red) 0 4px,transparent 4px 8px)}
+.rail.bad.h{background:repeating-linear-gradient(to right,var(--red) 0 4px,transparent 4px 8px)}
+.flow{position:absolute;z-index:4;left:0;top:0;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--okDot);box-shadow:0 0 6px 2px rgba(79,154,91,.45);animation:flow var(--dur) cubic-bezier(.45,0,.55,1) infinite alternate;pointer-events:none}
+@keyframes flow{from{transform:translate(var(--x0),var(--y0))}to{transform:translate(var(--x1),var(--y1))}}
+.hroute{position:relative;isolation:isolate;margin-top:12px;background:var(--sf2);border-radius:16px;padding:14px 2px 12px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.hs{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0;padding:0 3px}
+.hs .dot{position:relative;z-index:3;width:11px;height:11px;border-radius:50%;box-shadow:0 0 0 3px var(--sf2);margin-bottom:9px}
+.hs b{display:block;max-width:100%;font:500 12.5px/1.3 var(--ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hs small{display:block;max-width:100%;font-size:10.5px;line-height:1.35;color:var(--tx2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hs small.bad{color:var(--red)}.hs small.warn{color:var(--s2)}
+.hs.sel b{color:var(--ol)}
+.hint{display:flex;gap:6px;align-items:flex-start;margin:10px 4px 0;font-size:11.5px;line-height:1.5;color:var(--tx2)}
+.hint .ms{font-size:15px;margin-top:1px}
+.traffic{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.tc{display:flex;align-items:baseline;gap:6px;height:34px;line-height:34px;padding:0 10px;border-radius:14px;background:var(--sf2)}
+.tc .ms{font-size:16px;color:var(--ol);align-self:center}
+.tc .l{font-size:11.5px;color:var(--tx2)}
+.tc .v{margin-left:auto;font:500 13px/34px var(--ui);font-variant-numeric:tabular-nums}
+.tc .v small{font-size:11px;color:var(--tx2);margin-left:2px;font-weight:500}
+
+/* 体检详情页（建议） */
+.dcard{padding:12px 14px 12px}
+.dh{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.dh b{font:600 15px/1.3 var(--ui)}
+.dh .res{font:500 13.5px/1.3 var(--ui);font-variant-numeric:tabular-nums;white-space:nowrap}
+.res.bad{color:var(--red)}.res.warn{color:var(--s2)}.res.wait{color:var(--tx2)}
+.dt{font-size:11.5px;line-height:1.5;color:var(--tx2);margin-top:3px}
+.dc{font-size:12.5px;line-height:1.5;margin-top:3px;word-break:break-all}
+.dc.bad{color:var(--red)}
+.ds{display:flex;align-items:center;gap:8px;font-size:11.5px;line-height:1.5;color:var(--tx2);margin-top:4px}
+.pips{display:inline-flex;gap:3px;margin-left:auto}
+.pips i{width:6px;height:12px;border-radius:2px;background:var(--okRail)}
+.pips i.x{background:var(--red);opacity:.7}
+.pips i.n{background:var(--sf3)}
+
+/* 系统样式示意：磁贴与常驻通知（不随皮肤） */
+.sys{--sBg:#E7EAEF;--sTile:#D5DBE4;--sOn:#3D5A80;--sOnTx:#FFFFFF;--sTx:#1B1F26;--sTx2:#5B6370;--sCard:#FFFFFF;width:390px;background:var(--sBg);border-radius:30px;padding:16px;font-family:"Rubik","Noto Sans SC",system-ui,sans-serif;color:var(--sTx)}
+body.dark .sys{--sBg:#15181D;--sTile:#2A2F37;--sOn:#A9C7F0;--sOnTx:#0F1B2D;--sTx:#E3E6EB;--sTx2:#9AA2AE;--sCard:#22262D}
+.qsr{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.qt{height:68px;border-radius:22px;background:var(--sTile);display:flex;align-items:center;gap:10px;padding:0 14px}
+.qt.on{background:var(--sOn);color:var(--sOnTx)}
+.qt .ms{font-size:22px}
+.qt .g{min-width:0}
+.qt b{display:block;font:500 14px/1.3 var(--ui)}
+.qt small{display:block;font-size:12px;line-height:1.35;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nt{margin-top:12px;background:var(--sCard);border-radius:24px;padding:14px 16px 10px}
+.nh{display:flex;align-items:center;gap:6px;font-size:11.5px;line-height:1.3;color:var(--sTx2)}
+/* 盾牌比「Petrel · 现在」低 0.84px，上挪 1px */
+.nh .ms{font-size:15px;color:var(--sOn);margin-top:-2px}
+body.dark .nh .ms{color:var(--sOn)}
+.nt b{display:block;font:600 14.5px/1.4 var(--ui);margin-top:6px}
+.nt p{margin:1px 0 0;font-size:13px;line-height:1.45;color:var(--sTx2)}
+.na{display:flex;gap:18px;margin-top:8px;font:500 13px/1 var(--ui);color:var(--sOn)}
+.na span{padding:6px 0}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="eyebrow">PETREL · SHOAL · 对照 KEYSTONE 顶栏代理弹层 · 第 1 版 · 2026-12-09</div>
+  <h1>连接页、节点页：照 keystone 的代理弹层补「体检」</h1>
+  <p class="intro">keystone 上 shoal 的 mihomo 弹层（<code>keystone-desk</code> 仓 <code>quickshell/shoal/popouts/ProxyPop.qml</code>，2026-12-09 在 keystone 上截的屿皮肤真机图）和 Petrel 现在的连接页、节点页逐项对过。差别归成一句话：<b>keystone 测的是「流量真的走得通吗」，Petrel 测的是「节点 ping 得通吗」</b>——海外网站打不开但节点测得通、国内直连坏了、断在前置这一跳，Petrel 现在都照样显示「已连接 · 代理与 tailnet 都已就绪」。下面每一屏左边是现在、右边是建议，最上面一排切换钮切故障情况、明暗和几个待定的摆法。节点名、IP、延迟都是示意。</p>
+
+  <h2>逐项对照</h2>
+  <p class="h2sub">keystone 有、Petrel 没有或做得不一样的，按对手机用处的大小排。「搬」的都画在下面的建议稿里；「待定」见文末。</p>
+  <table class="cmp">
+    <thead><tr><th>#</th><th>keystone 弹层</th><th>Petrel 现在</th><th>建议</th><th></th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>链路体检三轴</b>：国内访问（百度要 200）、代理线路（当前节点测 Google 204）、海外访问（Google 要 204），后两项走真实路径；30 秒一轮，打开弹层立刻测</td><td>只有出口节点的 URL 测速（mihomo 的节点延迟）。海外访问、国内直连没人测</td><td>状态卡三格换成这三项；App 在前台时 30 秒一轮，回到前台立刻测</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>2</td><td><b>健康色 + 摘要</b>：顶栏钮、弹层头同色（绿 / 黄 / 红 / 灰），副标题写「真实出口正常」或具体哪项没过</td><td>标签与副标题只看 VPN 与 tailnet 的状态，固定「代理与 tailnet 都已就绪」</td><td>顶栏标签按体检着色（已连接 / 偏慢 / 异常），副标题写体检摘要</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>3</td><td><b>出问题的横幅</b>：图标 · 标题 + 说明 · 一个动作钮，按故障点分（国内、海外、前置、出口……）</td><td>只有一行 <code>CoreState.error</code> 红字，加「去登录 tailnet」「换一个出口」两个钮</td><td>横幅照 keystone 三段，按 Petrel 的故障点重写：海外不通、国内不通、出口不通、前置不通</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>4</td><td><b>出口路径</b>：本机 → 前置 → 落地 → 外网，每站按实测标色；整条通时一颗光点来回跑，速度跟下行流量走</td><td>「当前链路」竖排列出 ts → 前置 → 出口，只有出口带延迟，看不出断在哪一跳</td><td>补上「本机」「外网」两端，每站一颗状态点和读数（ts 写到前置节点是直连还是中继），光点照搬</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>5</td><td><b>测速详情</b>：每项的目标与预期状态码、这次实际走的链、最近 5 次的成功数与中位数，另有固定 DIRECT 的直连基线</td><td>没有</td><td>新二级页「链路体检」，多一项 Petrel 才有的「tailnet 第一跳」</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>6</td><td><b>延迟分档 1000 / 2000 ms</b>（2026-12-07 照 MihomoBar 改，适合两跳线路）；Tailscale 设备仍 100 / 200</td><td>一律 100 / 200。经 ts + 前置的线路实测几百到上千毫秒，节点页几乎全是红的</td><td>代理（节点、出口、链路）改 1000 / 2000；tailnet 设备不变</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>7</td><td><b>测速中保留上一轮</b>，整轮测完一起换；没测过「…」，超时「不通」</td><td>测速中所有数字变「…」；超时写「超时」</td><td>照搬</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>8</td><td>节点行副标题<b>顺着走向</b>写（「首尔前置 → 东京」）</td><td>「经 tc-u-se-ss-front → ts」是倒着写的，和连接页的链路方向相反</td><td>改成「经 ts → tc-u-se-ss-front」</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>9</td><td><b>顶栏钮</b>一直看得见：带当前延迟、按健康着色</td><td>手机上对应的是快捷开关磁贴和常驻通知：磁贴只写「已连接」，通知写出口名</td><td>磁贴副标题写延迟或故障，通知标题写体检摘要、加「复查」</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>10</td><td>上行 / 下行流量</td><td>没有</td><td>放进「当前链路」卡底下一行，顺带驱动光点速度</td><td><span class="verdict v-do">搬</span></td></tr>
+      <tr><td>11</td><td><b>停服要点两下</b>（4 秒内再点才停，第一下提示后果）</td><td>状态卡开关一点就断</td><td>只管 App 里的开关；磁贴和通知的「断开」仍一下</td><td><span class="verdict v-ask">待定</span></td></tr>
+      <tr><td>12</td><td>出站模式：规则 / 全局 / 直连</td><td>托管 DNS 只认 rule，配置写 global / direct 直接拒绝加载（<code>docs/spec/dns-policy.md</code>）</td><td>建议不搬</td><td><span class="verdict v-ask">待定</span></td></tr>
+      <tr><td>13</td><td>两套皮肤「屿 / 林隙」</td><td>只有 Shoal，长得就是屿</td><td>不搬</td><td><span class="verdict v-no">不搬</span></td></tr>
+      <tr><td>14</td><td>东京前置「自动回退 / 固定」与前置菜单（前置是 fallback 组）</td><td>手机配置的前置是单个节点</td><td>先不做；以后前置变成组再照 keystone 的菜单做</td><td><span class="verdict v-no">不搬</span></td></tr>
+      <tr><td>15</td><td>底栏「重启 mihomo」</td><td>内核在 App 进程里，没有单独的服务可重启；卡住时关了再开</td><td>不搬</td><td><span class="verdict v-no">不搬</span></td></tr>
+    </tbody>
+  </table>
+
+  <div class="ctl" id="ctl"></div>
+
+  <h2>一 · 连接页</h2>
+  <p class="h2sub">左边是 keystone 弹层的真机图作参照。切到「海外不通」「国内不通」：现在的连接页和「都通」时一模一样，这就是要补的。</p>
+  <div class="cols">
+    <div class="col"><h4>keystone 真机</h4><p class="cn">屿皮肤 · 12-09 截的 2 倍图 · 只截了「都通」</p><div id="ksMain"></div></div>
+    <div class="col"><h4>Petrel 现在</h4><p class="cn">dev.32 的连接页；出口 IP 用缺省摆法「独立卡片」</p><div class="frame" id="homeNow"></div></div>
+    <div class="col"><h4>Petrel 建议</h4><p class="cn">点状态卡里的开关看「要点两下」</p><div class="frame" id="homeNew"></div></div>
+  </div>
+  <ul class="note">
+    <li><b>状态卡三格</b>（①）：「出口延迟 / tailnet 在线 / 可选出口」换成「国内访问 / 代理线路 / 海外访问」。tailnet 在线数下面的 tailnet 行已经写着；节点个数链路卡头已经写着。没过的那格变粉、数字换成「不通」。点任何一格进「链路体检」详情页。格子下面一行写上一轮是几秒前测的。</li>
+    <li><b>顶栏标签与副标题</b>（②）：「已连接」薄荷 / 「偏慢」黄油 / 「异常」粉，副标题换成体检摘要（「海外访问未通过 · 线路探测正常」）。状态卡本身仍是橄榄渐变，不跟着变色：变色交给标签和横幅，免得整屏一红一片。</li>
+    <li><b>横幅</b>（③）：只在红灯时出，夹在状态卡和出口 IP 之间。动作钮：「看详情」进体检页，「换出口」进节点页。黄灯（偏慢）不出横幅，只在链路卡里写一句原因。</li>
+    <li><b>当前链路</b>（④）：每站左边一颗点，绿 = 通、黄 = 偏慢、红 = 不通、灰 = 没测到；通向红点的那段连线画成红虚线。ts 那站写「到 tc-u-se 直连 · 38 ms」——Petrel 自己的 tsnet 知道到前置节点走的是点对点还是 DERP 中继，这是手机上最常见的慢因。整条都通时光点从本机跑到外网再折回，下行 &lt; 50 KB/s、&lt; 4 MB/s、更高分别单程 3.6 / 2.2 / 1 秒（keystone 的 <code>Proxy.flowMs</code>）。</li>
+    <li>出口 IP 卡、tailnet / 配置 / 连接模式 / 隐藏后台几行都不动。</li>
+  </ul>
+
+  <h2>二 · 链路体检（新二级页）</h2>
+  <p class="h2sub">从状态卡的三格或「详情」进；也跟着上面的「情况」切。</p>
+  <div class="cols">
+    <div class="col"><h4>keystone 真机 · 测速详情</h4><p class="cn">同一时刻截的</p><div id="ksChecks"></div></div>
+    <div class="col"><h4>Petrel 建议</h4><p class="cn">比 keystone 多一项「tailnet 第一跳」；每项右边五根小条是最近 5 次</p><div class="frame" id="detail"></div></div>
+  </div>
+  <ul class="note">
+    <li>「实际走的链」按这次请求在 mihomo 连接表里的记录写（同 keystone），切到「海外不通」可以看到它说明了为什么不通：Google 被当成国内地址直连了。</li>
+    <li>「国内访问」和「直连基线」一起不通 = 手机网络的问题；只有国内访问不通 = 分流或直连 DNS 的问题。切到「国内不通」看这一组。</li>
+  </ul>
+
+  <h2>三 · 节点页</h2>
+  <p class="h2sub">切「节点页：测速中」看测速时的样子。</p>
+  <div class="cols">
+    <div class="col"><h4>Petrel 现在</h4><p class="cn">100 / 200 分档：408 ms 也是红的</p><div class="frame" id="nodesNow"></div></div>
+    <div class="col"><h4>Petrel 建议</h4><p class="cn">1000 / 2000 分档 · 副标题顺着走向 · 链路底座带读数</p><div class="frame" id="nodesNew"></div></div>
+  </div>
+  <ul class="note">
+    <li><b>分档</b>（⑥）：代理的延迟 &lt; 1000 ms 绿、&lt; 2000 ms 黄、更高或不通红；tailnet 页的设备仍按 100 / 200。<code>docs/spec/skins.md</code> §0 第 8 条要跟着改。</li>
+    <li><b>测速中</b>（⑦）：上一轮的数字留着、变淡，整轮测完一起换；从没测过的显示「…」。超时写「不通」，和连接页、体检页同一个词。</li>
+    <li><b>副标题</b>（⑧）：「经 ts → tc-u-se-ss-front」，和连接页链路同一个方向。</li>
+    <li><b>链路底座</b>：ts 一行补上到前置节点的路径与延迟（按 tailnet 的 100 / 200 分档，切「走中继」看黄色），前置一行补上它自己的延迟（按代理的 1000 / 2000）——和连接页链路上那两站是同一份读数。</li>
+  </ul>
+
+  <h2>四 · 磁贴与常驻通知（手机上的「顶栏」）</h2>
+  <p class="h2sub">keystone 的代理钮一直在顶栏上、带延迟和健康色；手机上一直看得见的是快捷开关磁贴和常驻通知。系统样式，不随皮肤。</p>
+  <div class="cols">
+    <div class="col"><h4>现在</h4><p class="cn">磁贴只写状态，通知写出口名</p><div id="sysNow"></div></div>
+    <div class="col"><h4>建议</h4><p class="cn">读数是最近一轮体检的；新不新见文末第 4 条</p><div id="sysNew"></div></div>
+  </div>
+  <ul class="note">
+    <li><b>磁贴</b>：副标题写出口延迟；红灯时写哪项不通（「海外不通」「前置不通」），黄灯写「偏慢 · 1680 ms」。磁贴的开关态不变，仍只表示 VPN 开没开。</li>
+    <li><b>通知</b>：标题写体检摘要，正文写出口与延迟；通知头的时间用 <code>setWhen</code> 设成这轮体检的时间，系统自己显示「3 分钟前」，不用另写。加一个「复查」动作，在后台补测一轮。</li>
+  </ul>
+
+  <h2>要你定的</h2>
+  <ol class="ask">
+    <li>出站模式（规则 / 全局 / 直连）搬不搬？<span class="rec">建议不搬：托管 DNS 是围着 rule 建的，切到全局后国内域名也会走代理、DoH 分流跟着失效；配置里写 global / direct 现在就拒绝加载。要临时绕开分流，用节点页换出口。</span></li>
+    <li>链路竖排还是横排（上面「链路摆法」切）？<span class="rec">建议竖排：手机上节点名长（us-lax-ntt-via-tcuse），横排五站每站只有六十来像素，名字全被截断；竖排也和现在的样子接得上。</span></li>
+    <li>状态卡三格整个换成体检三项？<span class="rec">建议换：「tailnet 在线」下面的 tailnet 行已经有，「可选出口」链路卡头已经有；仅 tailnet 模式没有代理，三格保持现在的「tailnet 在线 / 直连 / 中继」。</span></li>
+    <li>App 不在前台时测不测？这决定磁贴和通知上的读数有多新。<span class="rec">建议不定时测：只在开 VPN 后、切网后各测一轮（切网时现在已经会测选中节点），通知上写「N 分钟前」，通知里的「复查」手动补一轮。30 秒一轮只在 App 在前台时跑。</span></li>
+    <li>断开要不要点两下？<span class="rec">建议要，只管 App 里状态卡的开关：第一下开关变粉、副标题写「再点一次断开 · tailnet 与代理都会断」，4 秒内再点才断。磁贴、通知的「断开」是特意去按的，仍一下就断。</span></li>
+  </ol>
+
+  <h2>实现上要先知道的</h2>
+  <ul class="plain">
+    <li>体检请求不能用 App 自己的 socket：Petrel 把自己排除出了 VPN（<code>addDisallowedApplication</code>），App 发的请求直接走底层网络，测不到真实路径。国内、海外两项要在 Go 层把请求当成从 TUN 进来的连接交给 mihomo 分流；「代理线路」沿用现有的选中节点测速（<code>ProbeSelected</code>）。</li>
+    <li>每站读数：ts 那站取 tsnet 到前置所在节点的路径（直连 / DERP 区域）与延迟；前置测前置节点自己（经 ts）；出口就是现有的出口延迟。</li>
+    <li>体检的目标、走的链、结果与出口 IP 一样不进日志（AGENTS.md 硬边界）。</li>
+  </ul>
+</div>
+
+<script>
+const Q = new URLSearchParams(location.search)
+const S = {
+  scen: Q.get('scen') || 'ok', theme: Q.get('theme') || 'light', route: Q.get('route') || 'v',
+  traffic: Q.get('traffic') || 'mid', test: Q.get('test') || '0', arm: Q.get('arm') || '0',
+}
+const CTL = [
+  { k: 'scen', l: '情况', o: [['ok', '都通'], ['overseas', '海外不通'], ['domestic', '国内不通'], ['exitdown', '出口不通'], ['frontdown', '前置不通'], ['relay', '走中继'], ['testing', '体检中']] },
+  { k: 'route', l: '链路摆法', o: [['v', '竖排'], ['h', '横排（同 keystone）']] },
+  { k: 'traffic', l: '流量', o: [['idle', '空闲'], ['mid', '一般'], ['busy', '很忙']] },
+  { k: 'test', l: '节点页', o: [['0', '测完'], ['1', '测速中']] },
+  { k: 'arm', l: '断开', o: [['0', '平时'], ['1', '点了一下']] },
+  { k: 'theme', l: '明暗', o: [['light', '浅'], ['dark', '深']] },
+]
+
+const EXIT = 'us-lax-ntt-via-tcuse', FRONT = 'tc-u-se-ss-front'
+const NODES = [
+  { n: EXIT, front: true, ip: ['US', '203.0.113.42 · 洛杉矶 · NTT America', '机房'] },
+  { n: 'tokyo-iij-via-tcuse', front: true, ip: ['JP', '198.51.100.7 · 东京 · IIJ', '机房'] },
+  { n: 'hk-hkt-premium-01-dialer', front: false, ip: null },
+  { n: 'sg-linode-via-tcuse', front: true, ip: ['SG', '192.0.2.18 · 新加坡 · Linode', '机房'] },
+]
+const OK_DET = {
+  dom: ['ok', '46 ms', 'RULE-SET petrel-cn-domains → DIRECT', '成功 5/5 · 中位 52 ms', 'ooooo'],
+  node: ['ok', '408 ms', 'ts → ' + FRONT + ' → ' + EXIT, '成功 5/5 · 中位 431 ms', 'ooooo'],
+  out: ['ok', '612 ms', 'MATCH → PROXY → ' + EXIT, '成功 5/5 · 中位 640 ms', 'ooooo'],
+  ts: ['ok', '38 ms', '直连 · 点对点 WireGuard', '成功 5/5 · 中位 41 ms', 'ooooo'],
+  base: ['ok', '44 ms', '强制直连', '成功 5/5 · 中位 45 ms', 'ooooo'],
+}
+const SC = {
+  ok: {
+    tag: ['live', '已连接'], sum: 'tailnet 与代理就绪 · 真实出口正常',
+    cells: { dom: ['ok', 46], node: ['ok', 408], out: ['ok', 612] },
+    hops: { ts: ['ok', 'tailnet 第一跳 · 到 tc-u-se 直连 · 38 ms', '直连 38 ms'], front: ['ok', '代理前置 · 121 ms', '121 ms'], exit: ['ok', 408], net: ['ok', 'Google 204 · 612 ms', '通'] },
+    delays: [408, 382, 1350, 2310], tsMs: 38, frontMs: 121,
+    tile: '408 ms', nt: '已连接 · 真实出口正常', nb: EXIT + ' · 408 ms', det: {},
+  },
+  overseas: {
+    tag: ['bad', '异常'], sum: '海外访问未通过 · 线路探测正常',
+    cells: { dom: ['ok', 46], node: ['ok', 408], out: ['bad'] },
+    hops: { ts: ['ok', 'tailnet 第一跳 · 到 tc-u-se 直连 · 38 ms', '直连 38 ms'], front: ['ok', '代理前置 · 121 ms', '121 ms'], exit: ['ok', 408], net: ['bad', '海外访问未通过', '未通过'] },
+    banner: ['link_off', '海外访问未通过', 'Google 没返回 204，可当前线路测得通：多半是 DNS 或分流把它引到了别处。', '看详情'],
+    delays: [408, 382, 1350, 2310], tsMs: 38, frontMs: 121,
+    tile: '海外不通', nt: '海外访问未通过', nb: '线路探测正常 · 多半是 DNS 或分流',
+    det: { out: ['bad', '未通过', 'GEOIP,CN → DIRECT（不该直连：DNS 把它解析成了国内地址）', '成功 2/5 · 中位 655 ms', 'ooxxx'] },
+  },
+  domestic: {
+    tag: ['bad', '异常'], sum: '国内访问未通过 · 百度没返回 200',
+    cells: { dom: ['bad'], node: ['ok', 408], out: ['ok', 612] },
+    hops: { ts: ['ok', 'tailnet 第一跳 · 到 tc-u-se 直连 · 38 ms', '直连 38 ms'], front: ['ok', '代理前置 · 121 ms', '121 ms'], exit: ['ok', 408], net: ['ok', 'Google 204 · 612 ms', '通'] },
+    banner: ['link_off', '国内访问未通过', '百度没返回 200，直连基线也不通：问题在手机网络这一侧，代理那边正常。', '看详情'],
+    delays: [408, 382, 1350, 2310], tsMs: 38, frontMs: 121,
+    tile: '国内不通', nt: '国内访问未通过', nb: '代理正常 · 直连基线也不通',
+    det: { dom: ['bad', '超时', 'RULE-SET petrel-cn-domains → DIRECT', '成功 2/5 · 中位 61 ms', 'oooxx'], base: ['bad', '超时', '强制直连', '成功 2/5 · 中位 47 ms', 'oooxx'] },
+  },
+  exitdown: {
+    tag: ['bad', '异常'], sum: '当前出口不通 · 另有 3 个出口是通的',
+    cells: { dom: ['ok', 46], node: ['bad'], out: ['bad'] },
+    hops: { ts: ['ok', 'tailnet 第一跳 · 到 tc-u-se 直连 · 38 ms', '直连 38 ms'], front: ['ok', '代理前置 · 121 ms', '121 ms'], exit: ['bad', 0], net: ['bad', '不通', '不通'] },
+    banner: ['error', '当前出口不通', EXIT + ' 测不通；另外 3 个出口是通的，tokyo-iij-via-tcuse 最快（382 ms）。', '换出口'],
+    delays: [0, 382, 1350, 2310], tsMs: 38, frontMs: 121,
+    tile: '出口不通', nt: '当前出口不通', nb: EXIT + ' 测不通 · 另有 3 个是通的',
+    det: { node: ['bad', '不通', 'ts → ' + FRONT + ' → ' + EXIT, '成功 3/5 · 中位 440 ms', 'oooxx'], out: ['bad', '不通', 'MATCH → PROXY → ' + EXIT, '成功 3/5 · 中位 652 ms', 'oooxx'] },
+  },
+  frontdown: {
+    tag: ['bad', '异常'], sum: '前置不通 · 经它的出口都用不了',
+    cells: { dom: ['ok', 46], node: ['bad'], out: ['bad'] },
+    hops: { ts: ['ok', 'tailnet 第一跳 · 到 tc-u-se 直连 · 38 ms', '直连 38 ms'], front: ['bad', '代理前置 · 不通', '不通'], exit: ['', -1, '出口 · 前置不通，测不到'], net: ['bad', '不通', '不通'] },
+    banner: ['error', '前置 ' + FRONT + ' 不通', 'tailnet 正常，到前置这一跳不通，经它的 3 个出口都用不了；hk-hkt-premium-01-dialer 不经前置，是通的。', '换出口'],
+    delays: [0, 0, 1350, 0], tsMs: 38, frontMs: 0,
+    tile: '前置不通', nt: '前置不通', nb: FRONT + ' 不通 · 经它的出口都用不了',
+    det: { node: ['bad', '不通', 'ts → ' + FRONT + '（断在这里）', '成功 3/5 · 中位 440 ms', 'oooxx'], out: ['bad', '不通', 'MATCH → PROXY → ' + EXIT, '成功 3/5 · 中位 652 ms', 'oooxx'] },
+  },
+  relay: {
+    tag: ['warn', '偏慢'], sum: '真实出口正常 · 到前置走中继，偏慢',
+    cells: { dom: ['ok', 48], node: ['ok', 1680], out: ['ok', 1930] },
+    hops: { ts: ['warn', 'tailnet 第一跳 · 到 tc-u-se 走中继 hkg · 186 ms', '中继 hkg'], front: ['ok', '代理前置 · 344 ms', '344 ms'], exit: ['ok', 1680], net: ['ok', 'Google 204 · 1930 ms', '通'] },
+    hint: '到前置所在的 tc-u-se 走 DERP 中继（hkg）。打洞成功后会自动转直连；一直是中继就去 tailnet 页看。',
+    delays: [1680, 1590, 1420, 2600], tsMs: 186, tsRelay: true, frontMs: 344,
+    tile: '偏慢 · 1680 ms', nt: '已连接 · 偏慢', nb: EXIT + ' · 1680 ms · 到前置走中继',
+    det: { node: ['ok', '1680 ms', 'ts → ' + FRONT + ' → ' + EXIT, '成功 5/5 · 中位 1702 ms', 'ooooo'], out: ['ok', '1930 ms', 'MATCH → PROXY → ' + EXIT, '成功 5/5 · 中位 1988 ms', 'ooooo'], ts: ['warn', '186 ms', '中继 · DERP hkg', '成功 5/5 · 中位 191 ms', 'ooooo'] },
+  },
+  testing: {
+    tag: ['live', '已连接'], sum: 'tailnet 与代理就绪 · 体检中…',
+    cells: { dom: ['wait'], node: ['wait'], out: ['wait'] },
+    hops: { ts: ['', 'tailnet 第一跳 · …', '…'], front: ['', '代理前置 · …', '…'], exit: ['', -1], net: ['', '…', '…'] },
+    delays: [408, 382, 1350, 2310], tsMs: 38, frontMs: 121, first: true,
+    tile: '已连接', nt: '已连接', nb: EXIT + ' · 体检中…',
+    det: { dom: ['wait', '…', '—', '还没有样本', 'nnnnn'], node: ['wait', '…', '—', '还没有样本', 'nnnnn'], out: ['wait', '…', '—', '还没有样本', 'nnnnn'], ts: ['wait', '…', '—', '还没有样本', 'nnnnn'], base: ['wait', '…', '—', '还没有样本', 'nnnnn'] },
+  },
+}
+
+// 分档：现在 100 / 200（skins.md §0-8），建议的代理 1000 / 2000（keystone 12-07 起）
+const bandNow = ms => ms < 0 ? 'idle' : ms === 0 ? 'bad' : ms < 100 ? 'ok' : ms < 200 ? 'warn' : 'bad'
+const bandNew = ms => ms < 0 ? 'idle' : ms === 0 ? 'bad' : ms < 1000 ? 'ok' : ms < 2000 ? 'warn' : 'bad'
+const bandTs = ms => ms < 0 ? 'idle' : ms === 0 ? 'bad' : ms < 100 ? 'ok' : ms < 200 ? 'warn' : 'bad'
+const ms = n => `<span class="ms">${n}</span>`
+const msf = n => `<span class="ms f">${n}</span>`
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+
+function appbar(tagCls, tagTx, canRefresh = true) {
+  return `<header class="appbar"><h1>Petrel</h1><span class="tag ${tagCls}">${tagTx}</span><span class="sp"></span>
+    <span class="ib${canRefresh ? '' : ' dim'}">${ms('refresh')}</span><span class="ib">${ms('settings')}</span></header>`
+}
+function fnav(on) {
+  const it = [['power_settings_new', '连接'], ['hub', '节点'], ['lan', 'tailnet']]
+  return `<nav class="fnav">${it.map(([i, l], k) => `<a class="${k === on ? 'on' : ''}">${ms(i)}${l}</a>`).join('')}</nav>`
+}
+function ipIsle() {
+  return `<section class="isle"><div class="ipr"><span class="tile t-sage">${ms('public')}</span>
+    <div class="g"><div class="ipv">203.0.113.42</div><div class="ipl">美国 · 加利福尼亚州 · 洛杉矶</div></div>
+    <span class="ib">${ms('content_copy')}</span></div>
+    <div class="card"><div class="kv"><span>运营商</span><b>NTT America, Inc. · AS2914</b></div><div class="kv"><span>IP 类型</span><b>机房</b></div></div></section>`
+}
+function linksIsle() {
+  return `<section class="isle tight"><div class="list">
+    <div class="row"><span class="tile t-mint">${ms('lan')}</span><div class="g"><b>tailnet</b><small>pjd110-petrel · 100.64.0.20</small></div><span class="end">5 / 6 在线${ms('chevron_right')}</span></div>
+    <div class="row"><span class="tile t-butter">${ms('description')}</span><div class="g"><b>配置</b><small>config.yaml · 12月2日导入</small></div><span class="end">${ms('chevron_right')}</span></div>
+    <div class="row"><span class="tile t-brown">${ms('tune')}</span><div class="g"><b>连接模式</b><small>tailnet + 代理</small></div><span class="end">${ms('chevron_right')}</span></div>
+    <div class="row"><span class="tile t-sage">${ms('visibility_off')}</span><div class="g"><b>隐藏后台</b><small class="wrap">不出现在最近任务里。先锁定卡片再打开，才防得住一键清理</small></div><span class="sw"><i></i></span></div>
+  </div></section><p class="foot">状态栏快捷开关一按即起，App 被强制停止后也能拉起。</p>`
+}
+
+// ───────── 连接页 · 现在 ─────────
+function homeNow(sc) {
+  const t = S.scen === 'testing'
+  const d = sc.delays[0]
+  const val = t ? '<span class="v zh">…</span>' : d === 0 ? '<span class="v zh">超时</span>' : `<span class="v">${d}<small>ms</small></span>`
+  const badge = t ? '<span class="lat idle">…</span>' : `<span class="lat ${bandNow(d)}">${d === 0 ? '超时' : d + ' ms'}</span>`
+  return `<div class="phone" data-theme="${S.theme}">${appbar('live', '已连接', !t)}<main class="body">
+    <section class="hero"><div class="htop"><div><div class="gret">已连接</div><div class="sub">代理与 tailnet 都已就绪</div></div><span class="sw on"><i></i></span></div>
+      <div class="stats">
+        <div class="stat s0">${val}<div class="k">出口延迟</div></div>
+        <div class="stat s3"><span class="v">5/6</span><div class="k">tailnet 在线</div></div>
+        <div class="stat s2"><span class="v">4</span><div class="k">可选出口</div></div>
+      </div></section>
+    ${ipIsle()}
+    <section class="isle"><div class="ph"><span class="tile t-ol">${ms('alt_route')}</span><div><h3>当前链路</h3><p>PROXY · 手动选择 · 4 个节点</p></div><span class="mini end">切换${ms('chevron_right')}</span></div>
+      <div class="chain">
+        <div class="hop">${ms('lan')}<div class="g"><b>ts</b><small>tailnet 第一跳 · Petrel 注入</small></div></div>
+        <div class="hop">${ms('swap_horiz')}<div class="g"><b>${FRONT}</b><small>代理前置</small></div></div>
+        <div class="hop sel">${msf('radio_button_checked')}<div class="g"><b>${EXIT}</b><small>出口 · PROXY 当前选中</small></div>${badge}</div>
+      </div></section>
+    ${linksIsle()}
+  </main>${fnav(0)}</div>`
+}
+
+// ───────── 连接页 · 建议 ─────────
+function cell(key, label, c) {
+  const [st, v] = c
+  const icon = st === 'ok' ? 'check_circle' : st === 'bad' ? 'cancel' : 'progress_activity'
+  const val = st === 'bad' ? '<span class="v zh">不通</span>' : st === 'wait' ? '<span class="v">…</span>' : `<span class="v">${v}<small>ms</small></span>`
+  return `<div class="stat s0 ${st}">${val}<div class="k ax">${st === 'ok' ? msf(icon) : ms(icon)}${label}</div></div>`
+}
+function stops(sc) {
+  const h = sc.hops
+  const exitMs = h.exit[1]
+  return [
+    { k: 'ok', n: '本机', s: 'pjd110 · Wi‑Fi', hs: 'pjd110' },
+    { k: h.ts[0], n: 'ts', s: h.ts[1], hs: h.ts[2] },
+    { k: h.front[0], n: FRONT, s: h.front[1], hs: h.front[2] },
+    { k: h.exit[0], n: EXIT, s: h.exit[2] || '出口 · PROXY 当前选中', hs: exitMs > 0 ? exitMs + ' ms' : exitMs === 0 ? '不通' : '…', sel: true, ms: exitMs },
+    { k: h.net[0], n: '外网', s: h.net[1], hs: h.net[2] },
+  ]
+}
+function routeV(sc) {
+  return `<div class="route" data-route>${stops(sc).map(p => {
+    const subCls = p.k === 'bad' ? 'bad' : p.k === 'warn' ? 'warn' : ''
+    const trail = p.sel ? (p.ms > 0 ? `<span class="lat ${bandNew(p.ms)}">${p.ms} ms</span>` : p.ms === 0 ? '<span class="lat bad">不通</span>' : '<span class="lat idle">…</span>') : ''
+    return `<div class="stop${p.sel ? ' sel' : ''}"><span class="dot ${p.k}" data-k="${p.k}"></span><div class="g"><b>${p.n}</b><small class="${subCls}">${p.s}</small></div>${trail}</div>`
+  }).join('')}</div>`
+}
+function routeH(sc) {
+  return `<div class="hroute" data-route>${stops(sc).map(p => {
+    const subCls = p.k === 'bad' ? 'bad' : p.k === 'warn' ? 'warn' : ''
+    return `<div class="hs${p.sel ? ' sel' : ''}"><span class="dot ${p.k}" data-k="${p.k}"></span><b>${p.n}</b><small class="${subCls}">${p.hs}</small></div>`
+  }).join('')}</div>`
+}
+function traffic(sc) {
+  const T = { idle: [['3', 'KB/s'], ['18', 'KB/s']], mid: [['12', 'KB/s'], ['1.4', 'MB/s']], busy: [['86', 'KB/s'], ['6.2', 'MB/s']] }[S.traffic]
+  const v = i => `${T[i][0]}<small>${T[i][1]}</small>`
+  return `<div class="traffic"><div class="tc">${ms('arrow_upward')}<span class="l">上行</span><span class="v">${v(0)}</span></div><div class="tc">${ms('arrow_downward')}<span class="l">下行</span><span class="v">${v(1)}</span></div></div>`
+}
+function homeNew(sc) {
+  const armed = S.arm === '1'
+  const sub = armed ? '再点一次断开 · tailnet 与代理都会断' : sc.sum
+  const cap = sc.first ? '链路体检 · 第一轮还没回来' : '链路体检 · 3 秒前 · 30 秒一轮'
+  const b = sc.banner
+  return `<div class="phone" data-theme="${S.theme}">${appbar(sc.tag[0], sc.tag[1], S.scen !== 'testing')}<main class="body">
+    <section class="hero"><div class="htop"><div><div class="gret">已连接</div><div class="sub${armed ? ' armed' : ''}">${sub}</div></div><span class="sw on${armed ? ' armed' : ''}" data-arm><i></i></span></div>
+      <div class="stats">${cell('dom', '国内访问', sc.cells.dom)}${cell('node', '代理线路', sc.cells.node)}${cell('out', '海外访问', sc.cells.out)}</div>
+      <div class="hcap"><span>${cap}</span><span class="more">详情${ms('chevron_right')}</span></div>
+    </section>
+    ${b ? `<section class="ban">${ms(b[0])}<div class="g"><b>${b[1]}</b><p>${b[2]}</p><span class="act">${b[3]}</span></div></section>` : ''}
+    ${ipIsle()}
+    <section class="isle"><div class="ph"><span class="tile t-ol">${ms('alt_route')}</span><div><h3>当前链路</h3><p>PROXY · 手动选择 · 4 个节点</p></div><span class="mini end">切换${ms('chevron_right')}</span></div>
+      ${S.route === 'h' ? routeH(sc) : routeV(sc)}
+      ${sc.hint ? `<div class="hint">${ms('info')}<span>${sc.hint}</span></div>` : ''}
+      ${traffic(sc)}
+    </section>
+    ${linksIsle()}
+  </main>${fnav(0)}</div>`
+}
+
+// ───────── 链路体检详情 ─────────
+function detail(sc) {
+  const D = Object.assign({}, OK_DET, sc.det)
+  const items = [
+    ['dom', '国内访问', 'www.baidu.com · 要 HTTP 200 · 不跟随跳转'],
+    ['node', '代理线路', 'Google 204 · 只走当前这条线路'],
+    ['out', '海外访问', 'www.google.com/generate_204 · 要 HTTP 204'],
+    ['ts', 'tailnet 第一跳', 'tc-u-se · 前置所在的 tailnet 节点'],
+    ['base', '直连基线', 'www.baidu.com · 固定 DIRECT · 要 HTTP 200'],
+  ]
+  return `<div class="phone sub" data-theme="${S.theme}"><header class="appbar"><span class="ib back">${ms('arrow_back')}</span><h1>链路体检</h1><span class="sp"></span><span class="mini onwall">${ms('sync')}复查</span></header><main class="body">
+    ${items.map(([k, l, target]) => {
+      const [st, res, chain, stats, pips] = D[k]
+      return `<section class="isle dcard"><div class="dh"><b>${l}</b><span class="res ${st}">${res}</span></div>
+        <div class="dt">${target}</div><div class="dc${st === 'bad' && k === 'out' && S.scen === 'overseas' ? ' bad' : ''}">${esc(chain)}</div>
+        <div class="ds"><span>${stats}</span><span class="pips">${[...pips].map(p => `<i class="${p === 'x' ? 'x' : p === 'n' ? 'n' : ''}"></i>`).join('')}</span></div></section>`
+    }).join('')}
+    <p class="foot">显示本轮耗时。每项保留最近 5 次，中位数只算成功的。App 在前台时 30 秒一轮，回到前台立刻测一轮。</p>
+  </main></div>`
+}
+
+// ───────── 节点页 ─────────
+function nodeRow(node, d, isNew, testing, sel) {
+  const via = node.front ? (isNew ? `经 ts → ${FRONT}` : `经 ${FRONT} → ts`) : '经 ts'
+  const sub = via + (sel ? ' · 当前出站' : '')
+  let lat
+  if (testing && !isNew) lat = '<span class="lat idle">…</span>'
+  else {
+    const band = isNew ? bandNew(d) : bandNow(d)
+    const tx = d === 0 ? (isNew ? '不通' : '超时') : d + ' ms'
+    lat = `<span class="lat ${band}${testing ? ' stale' : ''}">${tx}</span>`
+  }
+  const ip = node.ip
+    ? `<div class="ipline"><span class="cc">${node.ip[0]}</span><span class="ipt">${node.ip[1]}</span><span class="kind">${node.ip[2]}</span></div>`
+    : `<div class="ipline"><span class="cc muted">··</span><span class="ipt muted">还没记下出口 IP，测延迟时补上</span></div>`
+  return `<div class="row${sel ? ' sel' : ''}">${sel ? msf('radio_button_checked') : ms('radio_button_unchecked')}<div class="g"><b>${node.n}</b><small>${sub}</small>${ip}</div>${lat}</div>`
+}
+function nodes(sc, isNew) {
+  const testing = S.test === '1'
+  const rows = NODES.map((n, i) => nodeRow(n, sc.delays[i], isNew, testing, i === 0)).join('')
+  const tsEnd = isNew
+    ? `<span class="lat ${testing ? bandTs(sc.tsMs) + ' stale' : bandTs(sc.tsMs)}">${sc.tsMs} ms</span>`
+    : '<span class="tag live">已连接</span>'
+  const tsSub = isNew ? `tailnet 第一跳 · 到 tc-u-se ${sc.tsRelay ? '走中继 hkg' : '直连'}` : 'tailnet 第一跳 · Petrel 注入'
+  const frEnd = isNew
+    ? `<span class="lat ${bandNew(sc.frontMs)}${testing ? ' stale' : ''}">${sc.frontMs === 0 ? '不通' : sc.frontMs + ' ms'}</span>`
+    : ''
+  return `<div class="phone" data-theme="${S.theme}"><header class="appbar"><h1>节点</h1><span class="sp"></span><span class="mini onwall">${ms('speed')}${testing ? '测速中' : '测延迟'}</span></header><main class="body">
+    <section class="isle"><div class="ph"><span class="tile t-sage">${ms('hub')}</span><div><h3>PROXY</h3><p>手动选择 · 4 个节点</p></div><span class="tag">select</span></div>
+      <div class="card"><div class="list">${rows}</div></div>
+      <p class="foot">切换后会断开经过 PROXY 的现有连接，立刻生效。${isNew && testing ? '测速中先留着上一轮的数，整轮测完一起换。' : ''}</p></section>
+    <div class="lbl">链路底座<em>不参与切换</em></div>
+    <section class="isle tight"><div class="list">
+      <div class="row"><span class="tile t-mint">${ms('lan')}</span><div class="g"><b>ts</b><small>${tsSub}</small></div>${tsEnd}</div>
+      <div class="row"><span class="tile t-brown">${ms('swap_horiz')}</span><div class="g"><b>${FRONT}</b><small>代理前置 · 不在任何 select 组里</small></div>${frEnd}</div>
+    </div></section>
+  </main>${fnav(1)}</div>`
+}
+
+// ───────── 磁贴与通知 ─────────
+function sys(sc, isNew) {
+  const sub = isNew ? sc.tile : '已连接'
+  const title = isNew ? sc.nt : '已连接'
+  const body = isNew ? sc.nb : `出口 ${EXIT} · tailnet 100.64.0.20`
+  const acts = isNew ? '<span>复查</span><span>断开</span>' : '<span>断开</span>'
+  return `<div class="sys"><div class="qsr">
+      <div class="qt on">${msf('shield')}<div class="g"><b>Petrel</b><small>${sub}</small></div></div>
+      <div class="qt">${ms('do_not_disturb_on')}<div class="g"><b>勿扰</b><small>关闭</small></div></div>
+    </div>
+    <div class="nt"><div class="nh">${msf('shield')}<span>Petrel · ${isNew ? '3 秒前' : '现在'}</span></div><b>${title}</b><p>${body}</p><div class="na">${acts}</div></div></div>`
+}
+
+function ksImg(src, alt) {
+  return `<img class="ksimg" src="${src}" alt="${alt}" onerror="this.outerHTML='<div class=&quot;ksmiss&quot;>keystone 截图不在这台机器上：它在仓库外的 build/keystone-parity/（被 .gitignore 忽略，不进公开仓库）。</div>'">`
+}
+
+// 连线与光点：按每颗点的实际位置画，切换后重画
+function drawRoutes() {
+  document.querySelectorAll('[data-route]').forEach(r => {
+    r.querySelectorAll('.rail,.flow').forEach(e => e.remove())
+    const rb = r.getBoundingClientRect()
+    const dots = [...r.querySelectorAll('.dot')]
+    const pts = dots.map(d => { const b = d.getBoundingClientRect(); return { x: b.left - rb.left + b.width / 2, y: b.top - rb.top + b.height / 2, k: d.dataset.k } })
+    const vert = r.classList.contains('route')
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1]
+      const k = b.k === 'bad' || a.k === 'bad' ? 'bad' : b.k === '' ? 'un' : b.k === 'warn' || a.k === 'warn' ? 'warn' : 'ok'
+      const e = document.createElement('i')
+      e.className = `rail ${k} ${vert ? 'v' : 'h'}`
+      if (vert) Object.assign(e.style, { left: (a.x - 1) + 'px', top: (a.y + 8) + 'px', width: '2px', height: (b.y - a.y - 16) + 'px' })
+      else Object.assign(e.style, { top: (a.y - 1) + 'px', left: (a.x + 8) + 'px', height: '2px', width: (b.x - a.x - 16) + 'px' })
+      r.appendChild(e)
+    }
+    const flowing = pts.every(p => p.k === 'ok' || p.k === 'warn')
+    if (flowing && r.closest('#homeNew')) {
+      const f = document.createElement('i')
+      f.className = 'flow'
+      const first = pts[0], last = pts[pts.length - 1]
+      f.style.setProperty('--x0', first.x + 'px'); f.style.setProperty('--y0', first.y + 'px')
+      f.style.setProperty('--x1', last.x + 'px'); f.style.setProperty('--y1', last.y + 'px')
+      f.style.setProperty('--dur', { idle: '3.6s', mid: '2.2s', busy: '1s' }[S.traffic])
+      r.appendChild(f)
+    }
+  })
+}
+
+let armTimer = null
+function render() {
+  document.body.classList.toggle('dark', S.theme === 'dark')
+  const sc = SC[S.scen] || SC.ok
+  document.getElementById('ctl').innerHTML = CTL.map(g => `<span class="grp"><span>${g.l}</span><span class="seg">${g.o.map(([v, l]) => `<button type="button" data-k="${g.k}" data-v="${v}" class="${S[g.k] === v ? 'on' : ''}">${l}</button>`).join('')}</span></span>`).join('')
+  document.getElementById('ksMain').innerHTML = ksImg('../../build/keystone-parity/ks-main.png', 'keystone mihomo 弹层')
+  document.getElementById('ksChecks').innerHTML = ksImg('../../build/keystone-parity/ks-checks.png', 'keystone 测速详情')
+  document.getElementById('homeNow').innerHTML = homeNow(sc)
+  document.getElementById('homeNew').innerHTML = homeNew(sc)
+  document.getElementById('detail').innerHTML = detail(sc)
+  document.getElementById('nodesNow').innerHTML = nodes(sc, false)
+  document.getElementById('nodesNew').innerHTML = nodes(sc, true)
+  document.getElementById('sysNow').innerHTML = sys(sc, false)
+  document.getElementById('sysNew').innerHTML = sys(sc, true)
+  drawRoutes()
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-k]')
+  if (b) {
+    S[b.dataset.k] = b.dataset.v
+    const q = new URLSearchParams()
+    for (const g of CTL) { const def = g.o[0][0]; if (S[g.k] !== def) q.set(g.k, S[g.k]) }
+    history.replaceState(null, '', q.toString() ? '?' + q : location.pathname)
+    render()
+    return
+  }
+  if (e.target.closest('[data-arm]')) {
+    S.arm = S.arm === '1' ? '0' : '1'
+    clearTimeout(armTimer)
+    if (S.arm === '1') armTimer = setTimeout(() => { S.arm = '0'; render() }, 4000)
+    render()
+  }
+})
+window.addEventListener('resize', drawRoutes)
+document.fonts.ready.then(() => { render() })
+render()
+</script>
+</body>
+</html>

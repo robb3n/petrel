@@ -42,7 +42,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.border
@@ -61,16 +60,12 @@ import com.robb3n.petrel.ui.model.exitIpLoadingSub
 import com.robb3n.petrel.ui.model.failedLine
 import com.robb3n.petrel.ui.model.placeFull
 import com.robb3n.petrel.ui.model.placeShort
-import com.robb3n.petrel.ui.model.tagLabel
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import com.robb3n.petrel.ui.model.ConnStatus
-import com.robb3n.petrel.ui.model.DelayView
 import com.robb3n.petrel.ui.model.HomeUi
-import com.robb3n.petrel.ui.model.Hop
-import com.robb3n.petrel.ui.model.HopRole
 import com.robb3n.petrel.ui.model.NodesUi
 import com.robb3n.petrel.ui.model.OsKind
 import com.robb3n.petrel.ui.model.PetrelActions
@@ -79,8 +74,6 @@ import com.robb3n.petrel.ui.model.FIRST_USE_STEPS
 import com.robb3n.petrel.ui.model.HIDE_RECENTS_SUB
 import com.robb3n.petrel.ui.model.NodeStatusKind
 import com.robb3n.petrel.ui.model.StatusTone
-import com.robb3n.petrel.ui.model.breakAfterHyphens
-import com.robb3n.petrel.ui.model.caption
 import com.robb3n.petrel.ui.model.tone
 import com.robb3n.petrel.ui.model.TailnetUi
 import com.robb3n.petrel.ui.model.label
@@ -88,6 +81,8 @@ import com.robb3n.petrel.ui.model.sub
 import com.robb3n.petrel.ui.model.view
 import com.robb3n.petrel.ui.pressHighlight
 import com.robb3n.petrel.UiTone
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import com.robb3n.petrel.ui.skin.LicensesDialog
 import com.robb3n.petrel.ui.skin.LogoutDialog
 import com.robb3n.petrel.ui.skin.CssText
@@ -102,9 +97,12 @@ import com.robb3n.petrel.ui.skin.tabular
 
 private val ScrollShape24 = RoundedCornerShape(24.dp)
 
+/** 断开要点两下：第一下之后等第二下的时长。 */
+private const val ARM_MILLIS = 4_000L
+
 /** 页面骨架：状态栏 inset + 顶栏 + 可滚内容（`.scroll`：左右 12、上 4、下 100 + 手势条 inset；二级页没有悬浮底栏，下留 16）。 */
 @Composable
-private fun ScreenFrame(
+internal fun ScreenFrame(
     appBar: @Composable () -> Unit,
     floatingNav: Boolean,
     content: @Composable ColumnScope.() -> Unit,
@@ -144,6 +142,7 @@ private fun StatusTone.tagKind(): TagKind = when (this) {
     StatusTone.Idle, StatusTone.Busy -> TagKind.Plain
     StatusTone.Warn -> TagKind.Warn
     StatusTone.Live -> TagKind.Live
+    StatusTone.Bad -> TagKind.Bad
 }
 
 @Composable
@@ -152,7 +151,8 @@ internal fun ShoalHome(ui: HomeUi, a: PetrelActions) {
         appBar = {
             ShoalAppBar(
                 "Petrel",
-                titleTrailing = { Tag(ui.status.tagLabel, kind = ui.status.tone.tagKind()) },
+                // 已连接时按链路体检写「已连接 / 偏慢 / 异常」；体检的「偏慢」带黄点，待登录等别的黄标签不带
+                titleTrailing = { Tag(ui.tag.first, kind = ui.tag.second.tagKind(), dot = ui.tagDot) },
                 actions = {
                     ShoalIconButton(Ms.refresh, "刷新", a.refresh, enabled = ui.canRefresh && !ui.refreshing, spin = ui.refreshing)
                     ShoalIconButton(Ms.settings, "设置", a.openSettings)
@@ -162,6 +162,10 @@ internal fun ShoalHome(ui: HomeUi, a: PetrelActions) {
         floatingNav = true,
     ) {
         Hero(ui, a)
+        ui.banner?.let {
+            Gap(12.dp)
+            HealthBanner(it, a)
+        }
         val ip = ui.exitIp
         if (ip != null && ui.exitIpPlace == ExitIpPlace.Card) {
             Gap(12.dp)
@@ -207,12 +211,25 @@ private fun Hero(ui: HomeUi, a: PetrelActions) {
     val off = status == ConnStatus.Off || status == ConnStatus.NoConfig
     val surface = if (off) Modifier.isleSurface(c, ScrollShape24) else Modifier.heroSurface(c, ScrollShape24)
     val fg = if (off) c.tx else c.heroInk
-    val subColor = if (off) c.tx2 else c.heroInk.copy(alpha = 0.85f)
+    // 断开要点两下（keystone 同款）：第一下只「上膛」4 秒，开关转粉、副文字说明会断掉什么；磁贴与通知上的断开仍是一下
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(armed) {
+        if (armed) {
+            delay(ARM_MILLIS)
+            armed = false
+        }
+    }
+    LaunchedEffect(off) { if (off) armed = false }
+    val subColor = if (off) c.tx2 else c.heroInk.copy(alpha = if (armed) 1f else 0.85f)
     Column(Modifier.fillMaxWidth().then(surface).padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 CssText(status.label, ui(22f, FontWeight.SemiBold, 27.5f), fg)
-                CssLines(ui.statusSub, ui(12f), subColor, Modifier.padding(top = 4.dp))
+                CssLines(
+                    if (armed) ui.disconnectHint else ui.statusSub,
+                    ui(12f, if (armed) FontWeight.Medium else FontWeight.Normal), subColor,
+                    Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
                 if (ui.error.isNotEmpty()) {
                     val errColor = if (off) c.redFg else c.heroInk
                     Row(
@@ -227,12 +244,26 @@ private fun Hero(ui: HomeUi, a: PetrelActions) {
             }
             Sw(
                 checked = !off,
-                onClick = a.toggle,
-                label = if (off) "连接 VPN" else "断开 VPN",
+                onClick = {
+                    when {
+                        off -> a.toggle()
+                        armed -> {
+                            armed = false
+                            a.toggle()
+                        }
+                        else -> armed = true
+                    }
+                },
+                label = when {
+                    off -> "连接 VPN"
+                    armed -> "再点一次断开 VPN"
+                    else -> "断开 VPN"
+                },
                 modifier = Modifier.padding(top = 2.dp),
                 enabled = status != ConnStatus.NoConfig,
                 busy = status == ConnStatus.Connecting,
                 style = if (off) SwStyle.Plain else SwStyle.Hero,
+                armed = armed,
             )
         }
         val ip = ui.exitIp
@@ -255,6 +286,16 @@ private fun Hero(ui: HomeUi, a: PetrelActions) {
                 }
             }
         }
+        if (ui.cells.isNotEmpty()) {
+            val bg = if (off) c.sf2 else c.sf
+            val top = if (ip != null && ui.exitIpPlace == ExitIpPlace.Hero && !off) 12.dp else 14.dp
+            // 点格子进体检详情页；体检不适用（没连上、待登录）时不可点
+            val open = if (ui.healthCaption != null) a.openHealth else null
+            Row(Modifier.padding(top = top), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ui.cells.forEach { cell -> CheckStat(cell, bg, open, Modifier.weight(1f)) }
+            }
+        }
+        ui.healthCaption?.let { HealthCaption(it, a.openHealth) }
         if (status == ConnStatus.NeedsLogin) {
             OlBtn("去登录 tailnet", a.openTailnet, Modifier.padding(top = 12.dp), icon = Ms.login, onHero = true)
         }
@@ -398,7 +439,7 @@ private fun KvRow(key: String, value: String) {
 
 /** 摆法 C 与节点页共用的一行：`[US] 203.0.113.42 · 洛杉矶 · NTT`。[onButter]：在选中的黄油底上。 */
 @Composable
-private fun IpLine(cc: String, text: String, onButter: Boolean, muted: Boolean = false, trailing: (@Composable () -> Unit)? = null) {
+internal fun IpLine(cc: String, text: String, onButter: Boolean, muted: Boolean = false, trailing: (@Composable () -> Unit)? = null) {
     val c = Shoal.colors
     Row(
         Modifier.padding(top = 5.dp),
@@ -430,77 +471,9 @@ private fun ChainIsle(ui: HomeUi, a: PetrelActions) {
             tile = { Tile(Ms.altRoute, TileTone.Ol) },
             trailing = { MiniBtn("切换", a.openNodes, trailingIcon = Ms.chevronRight) },
         )
-        Column(
-            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.sf2).padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            val ip = ui.exitIp.takeIf { ui.exitIpPlace == ExitIpPlace.Chain }
-            ui.chain.forEachIndexed { i, hop ->
-                // 每跳往下画到下一跳里的连接线要压在下一跳的底色（出口的 butter）之上：前面的行 zIndex 更高、后画
-                HopRow(
-                    hop, last = i == ui.chain.lastIndex, group = ui.groupName ?: "", delay = ui.exitView, onClick = a.openNodes,
-                    ip = if (hop.role == HopRole.Exit) ip else null,
-                    modifier = Modifier.zIndex((ui.chain.size - i).toFloat()),
-                )
-            }
-        }
-    }
-}
-
-/**
- * `.hop`：链路上的一跳（同 `.row`，图标 19 `--tx2`；非末行有 2 宽的竖线连到下一跳：`left:18.5; top:37; bottom:-14`）。
- * 末跳是出口，`.hop.sel`（`--butter` 底），带延迟徽章；摆法 C 时下面多一行出口 IP。没开的 `ts`（仅代理）用粉底。
- */
-@Composable
-private fun HopRow(hop: Hop, last: Boolean, group: String, delay: DelayView, onClick: () -> Unit, ip: ExitIpUi?, modifier: Modifier = Modifier) {
-    val c = Shoal.colors
-    val exit = hop.role == HopRole.Exit
-    val shape = RoundedCornerShape(14.dp)
-    val icon = when (hop.role) {
-        HopRole.Tailnet -> Ms.lan
-        HopRole.Front, HopRole.Relay -> Ms.swapHoriz
-        HopRole.Exit -> Ms.radioButtonChecked
-    }
-    val (bg, ink) = when {
-        exit -> c.butter to c.butterInk
-        hop.blocked -> c.pink to c.pinkInk
-        else -> Color.Transparent to null
-    }
-    Row(
-        modifier
-            .fillMaxWidth()
-            .drawBehind {
-                if (!last) {
-                    drawRoundRect(
-                        color = c.sf3,
-                        topLeft = Offset(18.5.dp.toPx(), 37.dp.toPx()),
-                        size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height + 14.dp.toPx() - 37.dp.toPx()),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
-                    )
-                }
-            }
-            .background(bg, shape)
-            .clip(shape)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(icon, null, tint = ink ?: c.tx2, modifier = Modifier.size(19.dp))
-        Column(Modifier.weight(1f)) {
-            // 当前出口的长名字不截断：连字符后允许折到两行
-            if (exit) CssLines(hop.name.breakAfterHyphens(), ui(13.5f, FontWeight.Medium), c.butterInk, maxLines = 2)
-            else CssText(hop.name, ui(13.5f, FontWeight.Medium), ink ?: c.tx)
-            CssText(hop.caption(group), ui(11.5f), if (hop.blocked) c.pinkInk else c.tx2, Modifier.padding(top = 1.dp))
-            when (ip) {
-                is ExitIpUi.Ready -> IpLine(ip.ip.cc, ip.ip.line, onButter = true)
-                ExitIpUi.Loading -> IpLine("··", EXIT_IP_LOADING, onButter = true)
-                is ExitIpUi.Unavailable -> IpLine("—", EXIT_IP_FAILED, onButter = true)
-                null -> Unit
-            }
-        }
-        if (exit) {
-            LatBadge(delay.text, delay.band)
-        }
+        RouteCard(ui, a)
+        ui.hint?.let { RouteHint(it) }
+        ui.traffic?.let { TrafficRow(it) }
     }
 }
 
@@ -610,12 +583,12 @@ internal fun ShoalNodes(ui: NodesUi, a: PetrelActions) {
                                 // 经没开的 tailnet 的节点（仅代理）不能选
                                 onClick = if (m.blocked) null else ({ a.select(g.name, m.name) }),
                                 extra = { NodeIpLine(m.ip, m.selected) },
-                                trailing = { LatBadge(v.text, v.band) },
+                                trailing = { LatBadge(v.text, v.band, stale = v.stale) },
                             )
                         }
                     }
                 }
-                Foot("切换后会断开经过 ${g.name} 的现有连接，立刻生效。")
+                Foot("切换后会断开经过 ${g.name} 的现有连接，立刻生效。" + if (ui.testing) "测速中先留着上一轮的数，整轮测完一起换。" else "")
             }
         }
         if (ui.baseNodes.isNotEmpty()) {
@@ -638,7 +611,7 @@ internal fun ShoalNodes(ui: NodesUi, a: PetrelActions) {
                                     },
                                 )
                             },
-                            trailing = n.status?.let { st ->
+                            trailing = n.badge?.let { v -> { LatBadge(v.text, v.band, stale = v.stale) } } ?: n.status?.let { st ->
                                 {
                                     Tag(
                                         st.text,

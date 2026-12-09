@@ -15,6 +15,7 @@ class App : Application() {
         instance = this
         Notifications.ensureChannel(this)
         GroupsRepository.start()
+        HealthRepository.start()
         ExitIpRepository.start(this)
     }
 

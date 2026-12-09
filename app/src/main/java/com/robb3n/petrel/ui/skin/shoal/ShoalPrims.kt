@@ -288,30 +288,43 @@ fun RowEnd(text: String? = null, icon: ImageVector? = null, textColor: Color? = 
 
 // ---------------- .tag / .lat ----------------
 
-enum class TagKind { Plain, Live, Warn }
+enum class TagKind { Plain, Live, Warn, Bad }
 
-/** `.tag`（10.5/500/1、`padding:4 7`、胶囊、间距 4；Plain `--sf2`/`--tx2`，Live 薄荷 + 6dp 绿点，Warn 黄油）。 */
+/**
+ * `.tag`（10.5/500/1、`padding:4 7`、胶囊、间距 4；Plain `--sf2`/`--tx2`，Live 薄荷 + 6dp 绿点，Warn 黄油，Bad 粉 + 红点）。
+ * [dot]：Warn 也带黄点（连接页顶栏的「偏慢」，画稿 `docs/mockups/keystone-parity.html` 的 `.tag.warn::before`）；别处的 Warn（待登录）不带。
+ */
 @Composable
-fun Tag(text: String, modifier: Modifier = Modifier, kind: TagKind = TagKind.Plain) {
+fun Tag(text: String, modifier: Modifier = Modifier, kind: TagKind = TagKind.Plain, dot: Boolean = kind == TagKind.Live || kind == TagKind.Bad) {
     val c = Shoal.colors
     val (bg, fg) = when (kind) {
         TagKind.Plain -> c.sf2 to c.tx2
         TagKind.Live -> c.mint to c.mintInk
         TagKind.Warn -> c.butter to c.butterInk
+        TagKind.Bad -> c.pink to c.pinkInk
+    }
+    val dotColor = when (kind) {
+        TagKind.Live -> c.liveDot
+        TagKind.Warn -> c.warnDot
+        TagKind.Bad -> c.redFg
+        TagKind.Plain -> null
     }
     Row(
         modifier.clip(PillShape).background(bg).padding(horizontal = 7.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (kind == TagKind.Live) Box(Modifier.size(6.dp).clip(CircleShape).background(c.liveDot))
+        if (dot && dotColor != null) Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
         CssText(text, ui(10.5f, FontWeight.Medium, 10.5f), fg, softWrap = false)
     }
 }
 
-/** `.lat`：延迟 / 路径徽章（12/500/1、`padding:4 8`；ok 薄荷、warn 黄油、bad 粉、idle `--sf3`）。 */
+/**
+ * `.lat`：延迟 / 路径徽章（12/500/1、`padding:4 8`；ok 薄荷、warn 黄油、bad 粉、idle `--sf3`）。
+ * [stale] = `.lat.stale`：测速中留着的上一轮的数，整个徽章半透明。
+ */
 @Composable
-fun LatBadge(text: String, band: Band, modifier: Modifier = Modifier, tabular: Boolean = true) {
+fun LatBadge(text: String, band: Band, modifier: Modifier = Modifier, tabular: Boolean = true, stale: Boolean = false) {
     val c = Shoal.colors
     val (bg, fg) = when (band) {
         Band.Ok -> c.mint to c.mintInk
@@ -320,7 +333,7 @@ fun LatBadge(text: String, band: Band, modifier: Modifier = Modifier, tabular: B
         Band.Idle -> c.sf3 to c.tx2
     }
     val style = ui(12f, FontWeight.Medium, 12f).let { if (tabular) it.tabular() else it }
-    Box(modifier.clip(PillShape).background(bg).padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Box(modifier.graphicsLayer { alpha = if (stale) 0.5f else 1f }.clip(PillShape).background(bg).padding(horizontal = 8.dp, vertical = 4.dp)) {
         CssText(text, style, fg, softWrap = false)
     }
 }
@@ -529,10 +542,15 @@ private val PulseEasing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
 enum class SwStyle { Plain, Hero }
 
+/** `.hero .sw.on.armed`：断开要点两下，第一下之后开关转粉（两种明暗下相同，压在状态卡渐变上）。 */
+private val ArmedTrack = Color(0xFFF4C9C4)
+private val ArmedKnob = Color(0xFF6B0F12)
+
 /**
  * `.sw`：开关（42×24 胶囊，关 `--sf3` / 开 `--ol`；16dp 圆钮，关时 `--knob`、开时右移 18 并转 `--onol`；
  * 钮位移 `.22s cubic-bezier(.3,.9,.3,1)`，底色 `.2s`）。[busy] = `.sw.busy`：钮透明度 1 ↔ 0.35 往复（`.7s` ease-in-out alternate）。
- * [SwStyle.Hero] = 状态卡渐变上的 `.hero .sw`：关 `rgba(255,246,224,.24)` / 钮 `.75`，开 `#FFF6E0` / 钮 `#705A0F`。
+ * [SwStyle.Hero] = 状态卡渐变上的 `.hero .sw`：关 `rgba(255,246,224,.24)` / 钮 `.75`，开 `#FFF6E0` / 钮 `#705A0F`；
+ * [armed]（只用于 Hero）：开着、等第二下断开，`#F4C9C4` / 钮 `#6B0F12`。
  */
 @Composable
 fun Sw(
@@ -543,11 +561,13 @@ fun Sw(
     enabled: Boolean = true,
     busy: Boolean = false,
     style: SwStyle = SwStyle.Plain,
+    armed: Boolean = false,
 ) {
     val c = Shoal.colors
-    val (trackOn, trackOff, knobOn, knobOff) = when (style) {
-        SwStyle.Plain -> listOf(c.ol, c.sf3, c.onol, c.knob)
-        SwStyle.Hero -> listOf(c.heroInk, c.heroInk.copy(alpha = 0.24f), c.heroOnInk, c.heroInk.copy(alpha = 0.75f))
+    val (trackOn, trackOff, knobOn, knobOff) = when {
+        style == SwStyle.Hero && armed -> listOf(ArmedTrack, c.heroInk.copy(alpha = 0.24f), ArmedKnob, c.heroInk.copy(alpha = 0.75f))
+        style == SwStyle.Hero -> listOf(c.heroInk, c.heroInk.copy(alpha = 0.24f), c.heroOnInk, c.heroInk.copy(alpha = 0.75f))
+        else -> listOf(c.ol, c.sf3, c.onol, c.knob)
     }
     val track by animateColorAsState(if (checked) trackOn else trackOff, tween(200), label = "swTrack")
     val knob by animateColorAsState(if (checked) knobOn else knobOff, tween(200), label = "swKnob")

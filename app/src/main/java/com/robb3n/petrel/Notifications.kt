@@ -6,6 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import com.robb3n.petrel.ui.model.HealthVerdict
+import com.robb3n.petrel.ui.model.healthApplies
+import com.robb3n.petrel.ui.model.healthNotif
+import com.robb3n.petrel.ui.model.healthVerdict
 
 /**
  * 指向同一个组件的 PendingIntent 只按 intent 的 action / data / 组件 + requestCode 区分，extras 不算：
@@ -30,18 +34,28 @@ object Notifications {
         )
     }
 
-    fun build(ctx: Context, s: CoreState): Notification {
+    /**
+     * 体检有结论时（docs/spec/health-check.md）标题写摘要（「已连接 · 真实出口正常」「当前出口不通」），正文写出口与延迟，
+     * 时间写那一轮测完的时刻，并多一个「复查」；连接中、待登录、仅 tailnet 照旧按 [title] / [body]。
+     */
+    fun build(ctx: Context, s: CoreState, health: HealthData = HealthRepository.data.value, groups: List<ProxyGroupUi> = GroupsRepository.groups.value): Notification {
         val open = PendingIntent.getActivity(
             ctx, RequestCodes.NOTIFICATION_OPEN, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
+        val applies = healthApplies(s)
+        val text = healthNotif(s, if (applies) healthVerdict(health, groups) else HealthVerdict.UNKNOWN, title(s), body(s))
         val b = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_tile)
-            .setContentTitle(title(s))
+            .setContentTitle(text.title)
             .setContentIntent(open)
             .setOngoing(true)
-        body(s)?.let { b.setContentText(it) }
+        text.body?.let { b.setContentText(it) }
+        if (applies && health.at > 0) b.setWhen(health.at).setShowWhen(true)
         if (needsLogin(s) && s.loginURL.isNotEmpty()) {
             b.addAction(Notification.Action.Builder(null, "复制登录链接", serviceAction(ctx, 2, PetrelVpnService.ACTION_COPY_LOGIN)).build())
+        }
+        if (applies) {
+            b.addAction(Notification.Action.Builder(null, "复查", serviceAction(ctx, 4, PetrelVpnService.ACTION_RECHECK)).build())
         }
         b.addAction(Notification.Action.Builder(null, "断开", serviceAction(ctx, 1, PetrelVpnService.ACTION_STOP)).build())
         return b.build()

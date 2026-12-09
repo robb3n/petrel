@@ -29,8 +29,8 @@ sealed interface ConnStatus {
     data object ExitNeedsTailnet : ConnStatus
 }
 
-/** 连接状态的着色档，皮肤映射到自己的标签样式。 */
-enum class StatusTone { Idle, Busy, Warn, Live }
+/** 连接状态的着色档，皮肤映射到自己的标签样式。Bad 只来自链路体检（「异常」）。 */
+enum class StatusTone { Idle, Busy, Warn, Live, Bad }
 
 val ConnStatus.tone: StatusTone
     get() = when (this) {
@@ -83,20 +83,23 @@ enum class Band { Ok, Warn, Bad, Idle }
 value class Delay(val ms: Int) {
     val measured: Boolean get() = ms >= 0
 
-    /** < 100 Ok，100–199 Warn，≥ 200 与超时 Bad，未测 Idle。 */
+    /**
+     * 代理的延迟分档（2026-12-09 照 keystone 改，经 ts + 前置的两跳线路常在几百到上千毫秒）：
+     * < 1000 Ok，1000–1999 Warn，≥ 2000 与不通 Bad，未测 Idle。tailnet 设备与第一跳仍按 100 / 200（[tsBand]）。
+     */
     val band: Band
         get() = when {
             ms < 0 -> Band.Idle
             ms == 0 -> Band.Bad
-            ms < 100 -> Band.Ok
-            ms < 200 -> Band.Warn
+            ms < 1000 -> Band.Ok
+            ms < 2000 -> Band.Warn
             else -> Band.Bad
         }
 
     val text: String
         get() = when {
             ms < 0 -> "—"
-            ms == 0 -> "超时"
+            ms == 0 -> "不通"
             else -> "$ms ms"
         }
 
@@ -104,7 +107,7 @@ value class Delay(val ms: Int) {
     val readout: DelayReadout
         get() = when {
             ms < 0 -> DelayReadout("—", "", timeout = false, ReadoutTone.Idle)
-            ms == 0 -> DelayReadout("超时", "", timeout = true, ReadoutTone.Bad)
+            ms == 0 -> DelayReadout("不通", "", timeout = true, ReadoutTone.Bad)
             band == Band.Bad -> DelayReadout("$ms", "ms", timeout = false, ReadoutTone.Bad)
             else -> DelayReadout("$ms", "ms", timeout = false, ReadoutTone.Normal)
         }
@@ -114,24 +117,27 @@ value class Delay(val ms: Int) {
     }
 }
 
-/** 读数的着色档：Idle（未测、测速中）、Normal、Bad（≥ 200 ms 与超时）。 */
+/** 读数的着色档：Idle（未测、测速中）、Normal、Bad（≥ 2000 ms 与不通）。 */
 enum class ReadoutTone { Idle, Normal, Bad }
 
 /**
- * 大数字读数：[value] 是数字或「超时」「—」「…」，[unit] 只有数字才有（「ms」）。
- * [timeout] 表示值是汉字「超时」。
+ * 大数字读数：[value] 是数字或「不通」「—」「…」，[unit] 只有数字才有（「ms」）。
+ * [timeout] 表示值是汉字「不通」。
  */
 data class DelayReadout(val value: String, val unit: String, val timeout: Boolean, val tone: ReadoutTone) {
     /** 值是带单位的数字。 */
     val numeric: Boolean get() = unit.isNotEmpty()
 }
 
-/** 延迟的显示：测速中显示「…」并用 Idle 样式；[readout] 是大数字读数。 */
-data class DelayView(val text: String, val band: Band, val readout: DelayReadout)
+/** 延迟的显示；[readout] 是大数字读数。[stale]：测速中，留着上一轮的数、变淡，整轮测完一起换。 */
+data class DelayView(val text: String, val band: Band, val readout: DelayReadout, val stale: Boolean = false)
 
-fun Delay.view(testing: Boolean): DelayView =
-    if (testing) DelayView("…", Band.Idle, DelayReadout("…", "", timeout = false, ReadoutTone.Idle))
-    else DelayView(text, band, readout)
+/** 测速中：测过的留着上一轮的数（[DelayView.stale]），从没测过的显示「…」并用 Idle 样式。 */
+fun Delay.view(testing: Boolean): DelayView = when {
+    testing && !measured -> DelayView("…", Band.Idle, DelayReadout("…", "", timeout = false, ReadoutTone.Idle))
+    testing -> DelayView(text, band, readout, stale = true)
+    else -> DelayView(text, band, readout)
+}
 
 /** 出口要经过没开的 tailnet：徽章写「不可用」，读数是「—」。 */
 val UNAVAILABLE_DELAY = DelayView("不可用", Band.Bad, DelayReadout("—", "", timeout = false, ReadoutTone.Idle))
@@ -277,6 +283,10 @@ const val PROXY_DISABLED_END = "未启用"
 
 data class HomeUi(
     val status: ConnStatus,
+    /** 顶栏标签：没在体检时同 [ConnStatus.tagLabel]；已连接时按体检写「已连接 / 偏慢 / 异常」。 */
+    val tag: Pair<String, StatusTone> = status.tagLabel to status.tone,
+    /** 标签前带状态点：在线（绿）与体检给出的「偏慢 / 异常」；待登录、出口不可用这类黄标签不带。 */
+    val tagDot: Boolean = status.tone == StatusTone.Live,
     /** `CoreState.error`，空串 = 无。 */
     val error: String,
     /** 空 = 不显示链路块。 */
@@ -287,8 +297,22 @@ data class HomeUi(
     val mode: ConnMode,
     /** 状态区副文字（随模式变）。 */
     val statusSub: String,
-    /** 状态卡里的统计格；没有配置时为空。 */
+    /** 状态卡里的统计格（仅 tailnet）；开了代理时换成体检三格 [cells]；没有配置时为空。 */
     val stats: List<StatUi>,
+    /** 体检三格「国内访问 / 代理线路 / 海外访问」；仅 tailnet、没有配置时为空。 */
+    val cells: List<CheckCell> = emptyList(),
+    /** 三格下面一行「链路体检 · 3 秒前 · 30 秒一轮」；体检不适用时为 null。 */
+    val healthCaption: String? = null,
+    /** 红灯时状态卡下面的横幅。 */
+    val banner: Banner? = null,
+    /** 链路卡底下的黄字提示（到前置走中继）。 */
+    val hint: String? = null,
+    /** 链路每站（本机 → … → 外网）；没有链路卡时为空。 */
+    val route: List<RouteStop> = emptyList(),
+    /** 链路卡底下的上行 / 下行；没有链路卡时为 null。 */
+    val traffic: TrafficUi? = null,
+    /** 断开要点两下：第一下之后副文字换成这句。 */
+    val disconnectHint: String = DISCONNECT_HINT_BOTH,
     /** 连接页的出口 IP；null = 不显示（没在跑、出口还没就绪、没有代理组）。 */
     val exitIp: ExitIpUi?,
     /** 出口 IP 的摆法；链路卡不显示时「链路末跳」退回独立卡片。 */
@@ -313,7 +337,7 @@ data class HomeUi(
     /** 「隐藏后台」开关：任务不进最近任务。 */
     val hideRecents: Boolean = false,
 ) {
-    /** 出口延迟的显示：刷新中（与节点页的「测速中」同一个状态）显示「…」并用 Idle 样式；出口用不了时「不可用」。 */
+    /** 出口延迟的显示：刷新中（与节点页的「测速中」同一个状态）留着上一轮的数、变淡；出口用不了时「不可用」。 */
     val exitView: DelayView
         get() = if (status == ConnStatus.ExitNeedsTailnet) UNAVAILABLE_DELAY else exitDelay.view(refreshing)
 
@@ -325,6 +349,18 @@ data class HomeUi(
 
     /** 「导入 YAML…」按钮（没有配置时的首页）。 */
     val importLabel: String get() = importButtonLabel(importing)
+
+    /** 整条链路都通（绿或黄）：光点来回跑。 */
+    val flowing: Boolean get() = routeFlowing(route)
+}
+
+/** 断开要点两下（keystone 同款，4 秒内再点才断）：第一下之后状态卡副文字的说明，按模式写会断掉什么。 */
+internal const val DISCONNECT_HINT_BOTH = "再点一次断开 · tailnet 与代理都会断"
+
+fun disconnectHint(mode: ConnMode): String = when (mode) {
+    ConnMode.Both -> DISCONNECT_HINT_BOTH
+    ConnMode.Tailnet -> "再点一次断开 · tailnet 会断"
+    ConnMode.Proxy -> "再点一次断开 · 代理会断"
 }
 
 /** 「隐藏后台」行的副文字（折行）。ColorOS 的「清除」照样杀没上锁的隐藏任务，所以要写明先锁定。 */
@@ -346,7 +382,7 @@ sealed interface NodeIp {
 
 data class NodeItem(
     val name: String,
-    /** 「经 a → b」，选中项再加「 · 当前出站」，用不了时加「 · 仅代理模式下不可用」；没有内容时为 null。 */
+    /** 「经 ts → front」（顺着走向，同连接页的链路），选中项再加「 · 当前出站」，用不了时加「 · 仅代理模式下不可用」；没有内容时为 null。 */
     val subtitle: String?,
     val delay: Delay,
     val selected: Boolean,
@@ -370,9 +406,19 @@ enum class NodeStatusKind { Live, Warn, Idle }
 /** 底座节点 `ts` 的状态标签：Running「已连接」、NeedsLogin「待登录」，其余显示状态名（Idle 样式）。 */
 data class NodeStatus(val text: String, val kind: NodeStatusKind)
 
-/** 链路底座：出现在 chain 里、但不是任何组成员的节点（含 `petrel-via` 标注的中转）。[status] 只有 `ts` 有。 */
-/** [disabled]：`ts` 而 tailnet 没开（仅代理），图标变灰。 */
-data class BaseNode(val name: String, val isTs: Boolean, val caption: String, val status: NodeStatus?, val disabled: Boolean = false)
+/**
+ * 链路底座：出现在 chain 里、但不是任何组成员的节点（含 `petrel-via` 标注的中转）。[status] 只有 `ts` 有。
+ * [disabled]：`ts` 而 tailnet 没开（仅代理），图标变灰。
+ * [badge]：体检测过时的读数（`ts` 是到前置的那一跳，按 100 / 200 分档；前置是它自己的测速，按 1000 / 2000），有它时替代 [status]。
+ */
+data class BaseNode(
+    val name: String,
+    val isTs: Boolean,
+    val caption: String,
+    val status: NodeStatus?,
+    val disabled: Boolean = false,
+    val badge: DelayView? = null,
+)
 
 data class NodesUi(
     val running: Boolean,
@@ -493,6 +539,10 @@ class PetrelActions(
     val replaceGeoIp: () -> Unit,
     val select: (group: String, node: String) -> Unit,
     val testDelay: () -> Unit,
+    /** 进链路体检详情页。 */
+    val openHealth: () -> Unit,
+    /** 体检详情页的「复查」：强制体检一轮。 */
+    val recheck: () -> Unit,
     /** 首页顶栏的刷新：预热 + 测所有组 + 重拉 tailnet 节点列表。 */
     val refresh: () -> Unit,
     val logout: () -> Unit,

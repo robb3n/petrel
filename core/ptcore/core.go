@@ -50,6 +50,8 @@ type state struct {
 	GroupsRev int `json:"groupsRev"`
 	// Mode 是本次 Start 的连接模式（ModeBoth / ModeTailnet / ModeProxy），停止时为空串。
 	Mode string `json:"mode"`
+	// HealthRev 在链路体检开始一轮、测完一轮时各加 1，Kotlin 据此重新拉 Health()。每次 Start 从 0 开始。
+	HealthRev int `json:"healthRev"`
 }
 
 // 连接模式，由 Kotlin 侧按设置里的两个开关传进 Start。
@@ -131,6 +133,7 @@ func Start(homeDir string, configPath string, tunFd int, hostname string, mode s
 	autoTestDone = false
 	testingGroups = map[string]*testRun{}
 	testGen++
+	resetHealthLocked()
 	mu.Unlock()
 	publish()
 
@@ -334,6 +337,12 @@ func maybeAutoTest() {
 			autoTestDone = true
 		}
 		mu.Unlock()
+		// 开 VPN 后的第一轮链路体检（后台也测：磁贴与通知上的读数靠它）
+		if currentGen() == gen {
+			if err := CheckHealth(true); err != nil {
+				logf("warn", "health check after start: %v", err)
+			}
+		}
 	}()
 }
 
@@ -354,6 +363,7 @@ func teardown() {
 	s, c := srv, cancel
 	srv, cancel = nil, nil
 	active = false
+	resetHealthLocked()
 	if netTimer != nil {
 		netTimer.Stop()
 		netTimer = nil
@@ -439,8 +449,9 @@ func injectLinkChange() {
 // changeProbeBusy 防止接连的网络变化叠出多轮切网后探测。
 var changeProbeBusy atomic.Bool
 
-// probeAfterNetworkChange 在切网后预热 tailnet 第一跳，再探测各组当前选中的节点（不看新鲜度）。
+// probeAfterNetworkChange 在切网后预热 tailnet 第一跳，再跑一轮链路体检（含各组当前选中节点的探测，不看新鲜度）。
 // 切网后通路是冷的，旧的延迟已经不代表现状。自动测速还没测完时不做：启动期间也会来网络回调，那一轮自己会预热并测全部。
+// 仅 tailnet、tailnet 没 Running 时体检不适用，只探测选中节点。
 func probeAfterNetworkChange() {
 	if !changeProbeBusy.CompareAndSwap(false, true) {
 		return
@@ -453,6 +464,15 @@ func probeAfterNetworkChange() {
 		return
 	}
 	warmTailnetHops()
+	mu.Lock()
+	applies := healthApplies(cur.Mode, cur.Tailnet)
+	mu.Unlock()
+	if applies {
+		if err := CheckHealth(true); err != nil {
+			logf("warn", "health check after network change: %v", err)
+		}
+		return
+	}
 	if err := ProbeSelected(true); err != nil {
 		logf("warn", "probe after network change: %v", err)
 	}

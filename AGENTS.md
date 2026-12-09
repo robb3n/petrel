@@ -151,6 +151,7 @@ opt-in `/release <版本>`，只由人发起。发布的是切版本打了 tag `
   - 持有 `mu` 时不得调用 tsnet / mihomo / Host，否则会和 tailscale 的 Logf 互相卡死。
 - **Kotlin 调 `Ptcore.*` 一律放在服务的 worker 线程或 `Dispatchers.IO`，不在主线程、也不在系统回调线程（含 `onDestroy`、网络回调）。** 原因：Go 调用可能卡在 tsnet 内部锁、配置解析或 geodata 下载上；主线程会 ANR，系统回调线程会堵死整个进程的网络回调。死锁的来龙去脉见 `docs/lessons/network-change.md` 的「死锁」一节。
 - **动连接模式（路由、`ts` 占位、自动测速的时机）或出口 IP 查询之前，先读 `docs/lessons/conn-mode.md`**。
+- **动链路体检（测什么、什么时候测、怎么下结论，连接页的三格 / 横幅 / 链路每站、体检详情页、磁贴与通知的文字）或延迟分档之前，先读 `docs/spec/health-check.md`**。
 - **动配置导入、GeoIP 替换、RESTART、服务的启动返回值（`onStartCommand` 的 STICKY / `stopSelf`）或服务的停止 / 撤通知之前，先读 `docs/lessons/config-import.md`**。
 - **动磁贴、`TileLaunchActivity` / `MainActivity` 对启动 intent 的处理、首次登录流程或在 ColorOS 上调试之前，先读 `docs/lessons/tile-and-device-testing.md`**。
 

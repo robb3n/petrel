@@ -78,11 +78,13 @@ class ModeStatusTest {
 }
 
 class ModeHomeTest {
-    @Test fun bothKeepsTheThreeStats() {
+    @Test fun bothShowsTheThreeHealthCells() {
+        // 开了代理时状态卡三格是链路体检（docs/spec/health-check.md）；第一轮没回来前国内、海外是「…」，代理线路用出口延迟
         val ui = home(running(ConnMode.Both))
-        assertEquals(listOf("出口延迟", "tailnet 在线", "可选出口"), ui.stats.map { it.key })
-        assertEquals(listOf("182", "0/0", "2"), ui.stats.map { it.value })
-        assertEquals(Tab.Tailnet, ui.stats[1].target)
+        assertTrue(ui.stats.isEmpty())
+        assertEquals(listOf("国内访问", "代理线路", "海外访问"), ui.cells.map { it.label })
+        assertEquals(listOf("…", "182", "…"), ui.cells.map { it.value })
+        assertEquals("链路体检 · 第一轮还没回来", ui.healthCaption)
         assertFalse(ui.tailnetDisabled)
         assertFalse(ui.proxyDisabled)
     }
@@ -101,8 +103,8 @@ class ModeHomeTest {
         val ui = home(running(ConnMode.Proxy), g = groupsJp)
         assertEquals(ConnStatus.Connected, ui.status)
         assertEquals(listOf(Hop("jp", HopRole.Exit)), ui.chain)
-        assertEquals(listOf("出口延迟", "可用出口"), ui.stats.map { it.key })
-        assertEquals("1/2", ui.stats[1].value)
+        assertEquals(listOf("国内访问", "代理线路", "海外访问"), ui.cells.map { it.label })
+        assertEquals("64", ui.cells[1].value)
         assertTrue(ui.tailnetDisabled)
         assertEquals("仅代理模式下未启用", ui.tailnetSub)
         assertEquals(TailnetEnd.Disabled, ui.tailnetEnd)
@@ -115,7 +117,7 @@ class ModeHomeTest {
         assertTrue(ui.chain.first { it.name == "ts" }.blocked)
         assertEquals("tailnet 第一跳 · 仅代理模式下未启用", ui.chain.first().caption("PROXY"))
         assertEquals("不可用", ui.exitView.text)
-        assertEquals("—", ui.stats[0].value)
+        assertEquals("不通", ui.cells[1].value)
         assertEquals(ExitIpUi.Unavailable(EXIT_BLOCKED_HINT), ui.exitIp)
     }
 
@@ -199,7 +201,7 @@ class ModeNodesTest {
         val ui = buildNodes(running(ConnMode.Proxy), groupsJp, testing = false, ipCache = cache)
         val (us, jp) = ui.groups[0].members
         assertTrue(us.blocked)
-        assertEquals("经 front → ts · 仅代理模式下不可用", us.subtitle)
+        assertEquals("经 ts → front · 仅代理模式下不可用", us.subtitle)
         assertEquals("不可用", us.delayView(testing = true).text)
         assertEquals(NodeIp.Missing("还没记下出口 IP"), us.ip)
         assertFalse(jp.blocked)

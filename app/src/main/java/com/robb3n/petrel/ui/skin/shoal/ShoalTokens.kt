@@ -65,6 +65,10 @@ data class ShoalColors(
     val redFg: Color,
     /** `.tag.live::before` 的在线点。 */
     val liveDot: Color,
+    /** 链路体检（画稿 `docs/mockups/keystone-parity.html`）：通的点、通的连线、偏慢的点与连线。 */
+    val okDot: Color,
+    val okRail: Color,
+    val warnDot: Color,
     /** `--shIsle` / `--shPill` 的近似：阴影主色与 0.5dp 外描边色。 */
     val shadow: Color,
     val isleRing: Color,
@@ -108,6 +112,9 @@ val ShoalLight = ShoalColors(
     s3 = Color(0xFF4E604E),
     redFg = Color(0xFFB4181E),
     liveDot = Color(0xFF4F9A5B),
+    okDot = Color(0xFF4F9A5B),
+    okRail = Color(0xFFA9C4A6),
+    warnDot = Color(0xFFC9A64C),
     // rgba(70,48,18,…)：投影色取不透明原色，实际浓度由平台 spot / ambient alpha 决定
     shadow = Color(0xFF463012),
     isleRing = Color(0x14463012),
@@ -151,6 +158,9 @@ val ShoalDark = ShoalColors(
     s3 = Color(0xFF9DBB9D),
     redFg = Color(0xFFE0787C),
     liveDot = Color(0xFF4F9A5B),
+    okDot = Color(0xFF6DB077),
+    okRail = Color(0xFF3F5A42),
+    warnDot = Color(0xFFD4B35B),
     shadow = Color(0xFF000000),
     // rgba(255,240,210,.07)
     isleRing = Color(0x12FFF0D2),

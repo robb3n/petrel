@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.robb3n.petrel.ui.model.ConfigUi
+import com.robb3n.petrel.ui.model.HealthPageUi
 import com.robb3n.petrel.ui.model.HomeUi
 import com.robb3n.petrel.ui.model.NodesUi
 import com.robb3n.petrel.ui.model.PetrelActions
@@ -79,6 +80,7 @@ object ShoalSkin {
     @Composable fun Tailnet(ui: TailnetUi, a: PetrelActions) = ShoalTailnet(ui, a)
     @Composable fun Config(ui: ConfigUi, a: PetrelActions) = ShoalConfig(ui, a)
     @Composable fun Settings(ui: SettingsUi, a: PetrelActions) = ShoalSettings(ui, a)
+    @Composable fun Health(ui: HealthPageUi, a: PetrelActions) = ShoalHealth(ui, a)
 }
 
 private class NavItem(val tab: Tab, val label: String, val icon: @Composable (Boolean) -> androidx.compose.ui.graphics.vector.ImageVector)

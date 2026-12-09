@@ -9,7 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,18 +30,23 @@ import com.robb3n.petrel.ConnPrefs
 import com.robb3n.petrel.CoreBridge
 import com.robb3n.petrel.ExitIpRepository
 import com.robb3n.petrel.GroupsRepository
+import com.robb3n.petrel.HealthRepository
 import com.robb3n.petrel.LogExport
 import com.robb3n.petrel.PetrelVpnService
 import com.robb3n.petrel.TailnetHostname
 import com.robb3n.petrel.TailnetRepository
+import com.robb3n.petrel.TrafficRepository
 import com.robb3n.petrel.UiPrefs
+import com.robb3n.petrel.UnderlyingNet
 import com.robb3n.petrel.applyHideRecents
 import com.robb3n.petrel.copyToClipboard
 import com.robb3n.petrel.restartAfterProxyToggle
 import com.robb3n.petrel.ui.model.PetrelActions
 import com.robb3n.petrel.ui.model.Tab
 import com.robb3n.petrel.ui.model.buildConfig
+import com.robb3n.petrel.ui.model.buildHealthPage
 import com.robb3n.petrel.ui.model.buildHome
+import com.robb3n.petrel.ui.model.healthApplies
 import com.robb3n.petrel.ui.model.buildNodes
 import com.robb3n.petrel.ui.model.buildSettings
 import com.robb3n.petrel.ui.model.buildTailnet
@@ -56,10 +63,12 @@ private object Routes {
     const val TABS = "tabs"
     const val CONFIG = "config"
     const val SETTINGS = "settings"
+    const val HEALTH = "health"
 }
 
 private const val POLL_MILLIS = 5_000L
-private const val PROBE_MILLIS = 30_000L
+private const val HEALTH_MILLIS = 30_000L
+private const val TRAFFIC_MILLIS = 1_000L
 
 /**
  * 导航骨架与数据汇集：一级标签（连接 / 节点 / tailnet）是 `tabs` 路由里同一个横向 pager 的三页（[TabPager]，同 Mu3ic 的主壳），
@@ -96,6 +105,9 @@ fun PetrelApp(
     val exitIp by ExitIpRepository.current.collectAsStateWithLifecycle()
     val ipCache by ExitIpRepository.cache.collectAsStateWithLifecycle()
     val filling by ExitIpRepository.filling.collectAsStateWithLifecycle()
+    val health by HealthRepository.data.collectAsStateWithLifecycle()
+    val traffic by TrafficRepository.now.collectAsStateWithLifecycle()
+    val net by UnderlyingNet.kind.collectAsStateWithLifecycle()
     val skin = ShoalSkin
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -147,14 +159,42 @@ fun PetrelApp(
         }
     }
 
-    // 当前出站的延迟：界面可见（STARTED）且 VPN 在跑时每 30 秒探一次当前选中的节点（同 MihomoBar 的链路体检节奏）。
-    // 只在前台做，后台不定时唤醒；刚测过的 Go 侧会跳过，回到前台立即调一次也不浪费
-    LaunchedEffect(s.running) {
-        if (!s.running) return@LaunchedEffect
+    // 链路体检（docs/spec/health-check.md）：界面可见（STARTED）且体检适用时每 30 秒一轮（含当前出站的探测），回到前台立刻一轮。
+    // 只在前台定时做；后台只有连上、切网之后 Go 侧自己测一轮。25 秒内测过的 Go 侧会跳过
+    val healthOn = healthApplies(s)
+    LaunchedEffect(healthOn) {
+        if (!healthOn) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                HealthRepository.check(force = false)
+                delay(HEALTH_MILLIS)
+            }
+        }
+    }
+    // 仅 tailnet、tailnet 没 Running 时没有体检：当前出站照旧 30 秒探一次（仅代理里也要有出口延迟）
+    LaunchedEffect(s.running, healthOn) {
+        if (!s.running || healthOn) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 GroupsRepository.probeSelected()
-                delay(PROBE_MILLIS)
+                delay(HEALTH_MILLIS)
+            }
+        }
+    }
+
+    // 「N 秒前」与上下行：连接页停稳、界面可见、VPN 在跑时每秒走一次
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val onHome = onTabs && pager.tabs[pager.state.settledPage] == Tab.Home
+    LaunchedEffect(onHome, s.running) {
+        if (!onHome || !s.running) {
+            TrafficRepository.clear()
+            return@LaunchedEffect
+        }
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                TrafficRepository.sample()
+                delay(TRAFFIC_MILLIS)
             }
         }
     }
@@ -175,6 +215,8 @@ fun PetrelApp(
                 }
             },
             testDelay = GroupsRepository::testDelay,
+            openHealth = { push(Routes.HEALTH) },
+            recheck = { HealthRepository.check(force = true) },
             refresh = GroupsRepository::refresh,
             logout = {
                 scope.launch {
@@ -219,16 +261,17 @@ fun PetrelApp(
                 pager.Pages(Modifier.fillMaxSize()) { tab ->
                     when (tab) {
                         Tab.Home -> skin.Home(
-                            remember(s, config, import, groups, tailnet, testing, mode, exitIp, exitIpPlace, hideRecents) {
+                            remember(s, config, import, groups, tailnet, testing, mode, exitIp, exitIpPlace, hideRecents, health, traffic, net, now) {
                                 buildHome(
                                     s, config, import, groups, tailnet, hostname, testing,
                                     prefMode = mode, exitIp = exitIp, place = exitIpPlace, hideRecents = hideRecents,
+                                    health = health, traffic = traffic, net = net, now = now,
                                 )
                             },
                             actions,
                         )
                         Tab.Nodes -> skin.Nodes(
-                            remember(s, groups, testing, ipCache, filling) { buildNodes(s, groups, testing, ipCache, filling) },
+                            remember(s, groups, testing, ipCache, filling, health) { buildNodes(s, groups, testing, ipCache, filling, health) },
                             actions,
                         )
                         Tab.Tailnet -> skin.Tailnet(remember(s, tailnet) { buildTailnet(s, tailnet, hostname) }, actions)
@@ -237,6 +280,9 @@ fun PetrelApp(
             }
             composable(Routes.CONFIG) {
                 skin.Config(remember(config, import, geo, geoBusy) { buildConfig(config, import, geo, geoBusy) }, actions)
+            }
+            composable(Routes.HEALTH) {
+                skin.Health(remember(s, health, groups) { buildHealthPage(s, health, groups) }, actions)
             }
             composable(Routes.SETTINGS) {
                 skin.Settings(
