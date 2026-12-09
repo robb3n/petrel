@@ -1,0 +1,49 @@
+{
+  "protocol": 1,
+  "project": "petrel",
+  "default_host": "mba",
+  "result_dir": "build/remote-verify",
+  "path": ["~/go/bin", "/opt/homebrew/opt/openjdk@17/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"],
+  "env": {"JAVA_HOME": "/opt/homebrew/opt/openjdk@17"},
+  "capture": {
+    "PETREL_SOURCE_DIRTY": {
+      "cmd": ["sh", "-c", "git diff --quiet HEAD --; rc=$?; test \"$rc\" -le 1 && echo \"$rc\""],
+      "pattern": "^([01])$"
+    }
+  },
+  "forbid_paths": ["local.properties"],
+  "cache_dirs": [".gradle", ".kotlin", "build", "app/build", "app/libs"],
+  "params": {
+    "PETREL_SMOKE_SERIAL": {"pattern": "[a-zA-Z0-9][a-zA-Z0-9.:-]{0,63}"},
+    "PETREL_DEPLOY_SERIAL": {"pattern": "[a-zA-Z0-9][a-zA-Z0-9.:-]{0,63}"}
+  },
+  "actions": {
+    "android": {
+      "timeout": 2700,
+      "resources": ["build.{HOST}"],
+      "steps": [
+        {"layer": "lint", "cwd": "core", "cmd": ["go", "vet", "./..."]},
+        {"layer": "test", "cwd": "core", "cmd": ["go", "test", "-count=1", "./..."]},
+        {"layer": "build", "cmd": ["bash", "scripts/verify-build.sh", "android"]}
+      ],
+      "artifacts": ["app/build/test-results/testDebugUnitTest"],
+      "require": ["out/app-debug.apk", "out/output-metadata.json", "artifacts/app/build/test-results/testDebugUnitTest/TEST-*.xml"]
+    },
+    "android-smoke": {
+      "timeout": 1800,
+      "params": ["PETREL_SMOKE_SERIAL"],
+      "resources": ["build.{HOST}", "android.keystone.{PETREL_SMOKE_SERIAL}"],
+      "env": {"PETREL_SMOKE_HOST": "petrel-keystone"},
+      "steps": [{"layer": "smoke", "cmd": ["bash", "scripts/verify-build.sh", "smoke"]}],
+      "artifacts": ["app/build/smoke"],
+      "require": ["artifacts/app/build/smoke/smoke-*.png"]
+    },
+    "local-deploy": {
+      "timeout": 1800,
+      "params": ["PETREL_DEPLOY_SERIAL"],
+      "resources": ["build.{HOST}", "android.keystone.{PETREL_DEPLOY_SERIAL}"],
+      "env": {"PETREL_DEPLOY_HOST": "petrel-keystone"},
+      "steps": [{"layer": "device", "cmd": ["bash", "scripts/verify-build.sh", "deploy"]}]
+    }
+  }
+}

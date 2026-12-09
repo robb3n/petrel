@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+repo=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
+exec /usr/bin/python3 "$HOME/.local/share/agent-remote-verify/remote_verify.py" \
+    --adapter scripts/remote-verify.json --repo "$repo" "$@"
