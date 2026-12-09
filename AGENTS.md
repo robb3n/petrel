@@ -153,7 +153,7 @@ opt-in `/release <版本>`，只由人发起。发布的是切版本打了 tag `
 - **动连接模式（路由、`ts` 占位、自动测速的时机）或出口 IP 查询之前，先读 `docs/lessons/conn-mode.md`**。
 - **动链路体检（测什么、什么时候测、怎么下结论，连接页的三格 / 横幅 / 链路每站、体检详情页、磁贴与通知的文字）或延迟分档之前，先读 `docs/spec/health-check.md`**。
 - **动配置导入、GeoIP 替换、RESTART、服务的启动返回值（`onStartCommand` 的 STICKY / `stopSelf`）或服务的停止 / 撤通知之前，先读 `docs/lessons/config-import.md`**。
-- **动磁贴、`TileLaunchActivity` / `MainActivity` 对启动 intent 的处理、首次登录流程或在 ColorOS 上调试之前，先读 `docs/lessons/tile-and-device-testing.md`**。
+- **动磁贴、`TileLaunchActivity` / `MainActivity` 对启动 intent 的处理、首次登录流程，或在 ColorOS、华为真机上调试与部署之前，先读 `docs/lessons/tile-and-device-testing.md`**。
 
 ## Git
 

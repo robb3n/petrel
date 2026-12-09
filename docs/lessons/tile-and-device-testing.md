@@ -138,3 +138,18 @@ a35（google_apis 镜像）上 `appops set com.robb3n.petrel ACTIVATE_VPN allow`
 所以界面上的说明写的是「先锁定卡片再打开」。没有验的：锁在重启手机、覆盖安装、任务被系统回收重建之后还在不在；ColorOS 把锁记在哪（按包还是按任务）没查到。锁要是丢了，得先关掉隐藏让卡片出来才能重新锁。
 
 顺带的教训：真机上人可能正拿着手机在用。这次脚本按上一张截图的坐标去点「清除」时，人已经自己清过一次，多任务界面是空的。点之前要重新看一眼当前界面（`uiautomator dump` 取控件 bounds 比照坐标可靠；`adb shell` 在 `ssh … bash -s` 的 heredoc 里要接 `</dev/null`，否则会把脚本剩下的部分吃掉）。
+
+## 华为 EMUI：覆盖安装后磁贴点不动
+
+2026-12-09，华为 NAM-AL00（Android 12 / API 31），`scripts/local-deploy.sh` 覆盖安装 0.2.0-dev.35。装之前 VPN 开着，脚本装完点磁贴，30 秒内没起来（`VPN：not restored（点了快捷开关，30 秒内没起来）`）。
+
+- 系统日志：装包时进程被杀，SystemUI 的 `TileLifecycleManager` 记 `onServiceDisconnected`、`Unbinding service`，之后不再绑定。此后每次 `click-tile` 都是 `onClick … mWrapper=null`，接着 `handleDeath … retry=true, mBound=false`；点击没送到 Petrel，没有 `tile:` 日志。
+- 试过不管用的（各一次）：
+  - 先 `cmd statusbar expand-settings` 等 3 秒再点：面板里别家的磁贴照常绑定，Petrel 的仍是 `mWrapper=null`；
+  - 先打开 App（会调 `requestListeningState`）再回桌面，展开面板再点。
+- 管用的：打开 App 点连接页的开关，VPN 立刻起来。
+- 没验的：
+  - 真人手指在面板上点是不是也落空（走同一段 SystemUI 代码，推断一样）；
+  - 过一阵或重启手机后会不会重新绑定；
+  - `remove-tile` 再 `add-tile` 能不能恢复（会打乱人排好的磁贴位置，没试）。
+- 部署脚本没改。在华为上部署、装之前 VPN 开着时，装完从 App 的开关打开。
